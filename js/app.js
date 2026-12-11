@@ -228,6 +228,116 @@ function ageInDays(timestamp) {
     return Math.floor((Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60 * 24));
 }
 
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+}
+
+// Short repeater ID as MeshCore apps show it (3 bytes = 6 hex chars, e.g. C3A262).
+const REPEATER_SHORT_ID_LENGTH = 6;
+function shortRepeaterId(nodeId) {
+    return String(nodeId || '').slice(0, REPEATER_SHORT_ID_LENGTH).toUpperCase();
+}
+
+function timeAgo(timestamp) {
+    const t = timestamp ? new Date(timestamp).getTime() : NaN;
+    if (!Number.isFinite(t)) return 'unknown';
+    const minutes = Math.max(0, Math.floor((Date.now() - t) / 60000));
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 60) return `${days} day${days === 1 ? '' : 's'} ago`;
+    return new Date(t).toLocaleDateString();
+}
+
+// Every repeater that heard a square, newest first: "C3A262 Name · 2 days ago".
+// Clicking one opens its signal details (delegated listener below).
+function buildRepeaterListHtml(cellHash, repeaters) {
+    if (!repeaters || typeof repeaters !== 'object') return 'None';
+    const entries = Object.entries(repeaters).sort(([, a], [, b]) =>
+        (new Date(b.lastSeen).getTime() || 0) - (new Date(a.lastSeen).getTime() || 0));
+    if (entries.length === 0) return 'None';
+    const rows = entries.map(([nodeId, rep]) => {
+        const id = shortRepeaterId(nodeId);
+        // Imported readings often carry only the hash, with the name set to it: show it once.
+        const name = rep.name && !id.startsWith(String(rep.name).toUpperCase()) && !String(rep.name).toUpperCase().startsWith(id)
+            ? ` ${escapeHtml(rep.name)}` : '';
+        return `<div class="repeater-row"><span class="repeater-link" data-cell="${escapeHtml(cellHash)}" data-node="${escapeHtml(nodeId)}" title="Click for signal details"><code class="repeater-id">${escapeHtml(id)}</code>${name}</span> <span class="repeater-age">· ${escapeHtml(timeAgo(rep.lastSeen))}</span></div>`;
+    });
+    return `<div class="repeater-list">${rows.join('')}</div>`;
+}
+
+// Repeaters of every stored cell inside a (possibly aggregated) square, from what is
+// already downloaded. complete=false when some of those cells came without their list.
+function cellRepeatersFromCache(cellHash) {
+    const repeaters = {};
+    let complete = true;
+    Object.entries(cachedCoverage || {}).forEach(([h, c]) => {
+        if (!h.startsWith(cellHash) || ageInDays(c.lastUpdate) > EXPIRY_DAYS) return;
+        if (!c.repeaters) { complete = false; return; }
+        Object.entries(c.repeaters).forEach(([nodeId, rep]) => {
+            const existing = repeaters[nodeId];
+            if (!existing || (rep.lastSeen || '') > (existing.lastSeen || '')) repeaters[nodeId] = rep;
+        });
+    });
+    return { repeaters, complete };
+}
+
+// Fill in a square's "Heard by" list when it opens: from what is already downloaded if
+// complete (repeater overlay on), else from /api/samples/repeaters, which returns only
+// that square's repeaters instead of the whole shard.
+const REPEATER_SLOT_OPEN = '<!--repeaters-->';
+const REPEATER_SLOT_CLOSE = '<!--/repeaters-->';
+
+// Replace the placeholder in the popup's stored content (popup.update() re-renders from it).
+function setRepeaterSlot(popup, html) {
+    const content = popup.getContent();
+    if (typeof content !== 'string') return;
+    const start = content.indexOf(REPEATER_SLOT_OPEN);
+    const end = content.indexOf(REPEATER_SLOT_CLOSE);
+    if (start < 0 || end < start) return;
+    popup.setContent(content.slice(0, start) + html + content.slice(end + REPEATER_SLOT_CLOSE.length));
+}
+
+async function fillRepeaterSlot(cellHash, popup) {
+    const content = popup.getContent();
+    if (typeof content !== 'string' || !content.includes(REPEATER_SLOT_OPEN)) return; // already filled
+    if (cellHash.length < 3) {
+        setRepeaterSlot(popup, 'Zoom in to see which repeaters heard this area');
+        return;
+    }
+    let repeaters = null;
+    const known = cellRepeatersFromCache(cellHash);
+    if (known.complete) {
+        repeaters = known.repeaters;
+    } else {
+        try {
+            const resp = await fetch(`/api/samples/repeaters?cell=${encodeURIComponent(cellHash)}`);
+            if (resp.ok) repeaters = (await resp.json()).repeaters || {};
+        } catch (e) {
+            console.error('Error loading repeaters for', cellHash, e);
+        }
+    }
+    if (repeaters && visibleCells[cellHash]) {
+        visibleCells[cellHash].repeaters = repeaters;
+        visibleCells[cellHash].repeatersMissing = false;
+    }
+    // On failure keep the placeholder so the next open tries again.
+    if (repeaters) setRepeaterSlot(popup, buildRepeaterListHtml(cellHash, repeaters));
+    else setRepeaterSlot(popup, `${REPEATER_SLOT_OPEN}Could not load, close and tap again${REPEATER_SLOT_CLOSE}`);
+}
+
+document.addEventListener('click', (e) => {
+    const link = e.target.closest && e.target.closest('.repeater-link[data-node]');
+    if (!link) return;
+    const rep = visibleCells[link.dataset.cell]?.repeaters?.[link.dataset.node];
+    if (!rep) return;
+    showRepeaterInfo(rep.name || 'Unknown', rep.rssi, rep.snr, rep.lastSeen, link.dataset.node);
+});
+
 function getCoverageColor(received, lost) {
     const total = received + lost;
     if (total === 0) return '#cccccc';
@@ -357,15 +467,14 @@ function renderVisibleCoverage() {
             ? ((cell.received / (cell.received + cell.lost)) * 100).toFixed(1)
             : 0;
 
-        // Build repeaters popup HTML
-        let repeatersHtml = 'None';
-        if (cell.repeaters && typeof cell.repeaters === 'object') {
-            const repeaterList = Object.entries(cell.repeaters).map(([nodeId, rep]) => {
-                const escapedName = (rep.name || 'Unknown').replace(/'/g, "\\'");
-                const escapedId = nodeId.replace(/'/g, "\\'");
-                return `<span class="repeater-link" onclick="showRepeaterInfo('${escapedName}', ${rep.rssi}, ${rep.snr}, '${rep.lastSeen}', '${escapedId}')" title="Click for details">${rep.name}</span>`;
-            });
-            if (repeaterList.length > 0) repeatersHtml = repeaterList.join(', ');
+        // Squares load without their repeater lists unless the repeater overlay is on
+        // (keeps the map fast), so the list is filled in when the popup opens.
+        const repeatersMissing = !cell.repeaters || cell.repeatersMissing;
+        const repeatersHtml = repeatersMissing
+            ? `${REPEATER_SLOT_OPEN}Loading…${REPEATER_SLOT_CLOSE}`
+            : buildRepeaterListHtml(hash, cell.repeaters);
+        if (repeatersMissing) {
+            rectangle.on('popupopen', (ev) => fillRepeaterSlot(hash, ev.popup));
         }
 
         rectangle.bindPopup(`
@@ -377,8 +486,8 @@ function renderVisibleCoverage() {
                 <div><span class="popup-label">Received:</span> ${Math.round(cell.received)}</div>
                 <div><span class="popup-label">Lost:</span> ${Math.round(cell.lost)}</div>
                 <div><span class="popup-label">Samples:</span> ${cell.samples}</div>
-                <div><span class="popup-label">Repeaters:</span> ${repeatersHtml}</div>
-                <div style="font-size: 10px; color: #888; margin-top: 4px;">Click repeater name for signal details</div>
+                <div><span class="popup-label">Heard by:</span> ${repeatersHtml}</div>
+                <div style="font-size: 10px; color: #888; margin-top: 4px;">Newest first. Click a repeater for signal details</div>
                 <div><span class="popup-label">Last Update:</span> ${new Date(cell.lastUpdate).toLocaleDateString()}</div>
                 ${cell.appVersion ? `<div><span class="popup-label">App Version:</span> ${cell.appVersion}</div>` : ''}
                 <div style="font-size: 10px; color: #666; margin-top: 6px; font-family: monospace;">cell: ${hash} &nbsp;·&nbsp; shard: ${hash.slice(0,3)}</div>
@@ -442,6 +551,7 @@ function aggregateAtPrecision(coverage, targetPrecision) {
         agg.samples += cell.samples || 0;
 
         // Merge repeaters (keep best signal per repeater)
+        if (!cell.repeaters) agg.repeatersMissing = true; // slim download: list fetched on popup open
         if (cell.repeaters && typeof cell.repeaters === 'object') {
             Object.entries(cell.repeaters).forEach(([nodeId, rep]) => {
                 const existing = agg.repeaters[nodeId];
@@ -838,7 +948,7 @@ function showRepeaterLinks(hash, cell) {
 
         const rssiText = rep.rssi != null ? `${rep.rssi} dBm` : 'N/A';
         const snrText  = rep.snr  != null ? `${rep.snr} dB`   : 'N/A';
-        line.bindTooltip(`${rep.name || nodeId}<br>${rssiText} / ${snrText}`, {
+        line.bindTooltip(`<code>${escapeHtml(shortRepeaterId(nodeId))}</code> ${escapeHtml(rep.name || '')}<br>${rssiText} / ${snrText}`, {
             sticky: true,
             className: 'link-tooltip',
         });
@@ -1472,6 +1582,8 @@ function showRepeaterInfo(name, rssi, snr, lastSeen, nodeId) {
     lockMapAndScroll();
 
     document.getElementById('modal-title').textContent = `Repeater: ${name}`;
+    name = escapeHtml(name);
+    nodeId = nodeId ? escapeHtml(nodeId) : nodeId;
 
     const rssiText = rssi !== null && rssi !== 'null' ? `${rssi} dBm` : 'N/A';
     const snrText = snr !== null && snr !== 'null' ? `${snr} dB` : 'N/A';

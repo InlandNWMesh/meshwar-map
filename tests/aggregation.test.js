@@ -250,3 +250,39 @@ describe('multi-repeater samples (repeaters[])', () => {
     expect(Object.keys(Object.values(out)[0].repeaters)).toEqual(['AAAA']);
   });
 });
+
+// ── isValidCellHash / mergeCellRepeaters (GET /api/samples/repeaters) ─────────
+
+const { isValidCellHash, mergeCellRepeaters } = require('../lib/aggregation');
+
+describe('isValidCellHash', () => {
+  test('accepts geohashes of 3 to 10 characters', () => {
+    expect(isValidCellHash('c2k')).toBe(true);
+    expect(isValidCellHash('c2kx0w6')).toBe(true);
+  });
+  test('rejects too short, too long, non-geohash letters and LIKE wildcards', () => {
+    for (const bad of ['', 'c2', 'c2kx0w6abcd', 'c2a', 'c2i', 'c2l', 'c2o', 'c2%', 'c2_x', 'C2K', null, undefined, 123]) {
+      expect(isValidCellHash(bad)).toBe(false);
+    }
+  });
+});
+
+describe('mergeCellRepeaters', () => {
+  test('one entry per repeater, keeping its newest reading', () => {
+    const merged = mergeCellRepeaters([
+      { repeaters: { AAAA1111: { name: 'A', rssi: -100, snr: 1, lastSeen: '2026-12-01T00:00:00Z' } } },
+      { repeaters: {
+        AAAA1111: { name: 'A', rssi: -90, snr: 5, lastSeen: '2026-12-05T00:00:00Z' },
+        BBBB2222: { name: 'B', rssi: -110, snr: -3, lastSeen: '2026-12-02T00:00:00Z' },
+      } },
+      { repeaters: { AAAA1111: { name: 'A', rssi: -80, snr: 9, lastSeen: '2026-12-03T00:00:00Z' } } },
+    ]);
+    expect(Object.keys(merged).sort()).toEqual(['AAAA1111', 'BBBB2222']);
+    expect(merged.AAAA1111).toEqual({ name: 'A', rssi: -90, snr: 5, lastSeen: '2026-12-05T00:00:00Z' });
+  });
+  test('ignores rows without repeaters and drops extra fields', () => {
+    const merged = mergeCellRepeaters([null, {}, { repeaters: null },
+      { repeaters: { CCCC3333: { name: 'C', lastSeen: 'bad', secret: 'x' }, DDDD4444: null } }]);
+    expect(merged).toEqual({ CCCC3333: { name: 'C', rssi: null, snr: null, lastSeen: 'bad' } });
+  });
+});
