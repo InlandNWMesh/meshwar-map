@@ -43,42 +43,43 @@ All environment variables must be set before running — see Deployment below.
 
 ## Deployment
 
-The app runs on the **Vultr VPS** (`149.28.13.131` / NetBird `100.69.69.100`) at `wardrive.inwmesh.org`, deployed via Docker Compose.
-Deploy path: `/opt/docker/meshwar-map/` (owned by root — requires sudo for git/deploy).
-**Production branch: `perf/load-time`** (not main, not feature/show-token-on-account).
+Production is **vps004** (NetBird `100.69.69.104`) at `wardrive.inwmesh.org`, Docker Compose in
+`/opt/docker/meshwar-map/` (root), since 2026-12-04 (the Vultr VPS was destroyed 2026-12-06).
+It runs Forgejo's **`prod`** branch, pulled with a read-only key. Develop on lab003, push to
+Forgejo `inwmesh/wardrive` (`origin`; it mirrors to GitHub), move `prod` to what should go live,
+then deploy. `prod` can be ahead of the working branch: put new work on top of `origin/prod`.
 
-**WARNING:** `docker-compose.yml` in the repo is missing Traefik networking config. It is applied
-directly on the server (not committed). Never reset it from git without re-applying the network/label
-patches — doing so will break routing and Redis/Postgres connectivity. See ops_deploy.md in memory.
+**WARNING:** vps004's `docker-compose.yml` carries local Traefik labels/networks and
+`restart: always`, and `.env` holds the Carto key. They are not in git; never reset the file.
 
 ```bash
-# After pushing changes — deploy on vultr (snapshots DB first, then rebuilds)
-ssh roger@100.69.69.100 "sudo bash /opt/docker/meshwar-map/deploy.sh"
-
-# View logs
-ssh roger@100.69.69.100 "docker compose -f /opt/docker/meshwar-map/docker-compose.yml logs -f app"
-
-# Wipe all coverage data
-curl -X DELETE https://wardrive.inwmesh.org/api/samples \
-  -H "Authorization: Bearer YOUR_ADMIN_TOKEN"
+ssh vps004 'cd /opt/docker/meshwar-map && bash deploy.sh'
+ssh vps004 'docker logs -f meshwar-map-app-1'
 ```
 
 `deploy.sh` automatically:
 1. Snapshots the database to `backups/wardrive_YYYYMMDD_HHMMSS.sql.gz` (aborts if this fails)
 2. Rotates old backups, keeping the last 10
-3. Pulls latest code (`git pull`)
-4. Rebuilds and restarts the app container
-5. Tails logs to confirm startup
+3. Pulls `prod` (`git pull --ff-only`)
+4. Rebuilds with host networking and restarts the app container
+5. Checks the public URL and prints a rollback command
+
+## Upstream
+
+[mintylinux/meshwar-map](https://github.com/mintylinux/meshwar-map) is upstream (remote `upstream`,
+Cloudflare Functions server; ours is Node/Postgres). Port fixes by hand. We don't follow
+george-viaud's fork (2026-12-11). The Android app is `InlandNWMesh/Meshcore-Wardrive-Android`.
 
 **To restore from a backup:**
 ```bash
-ssh roger@100.69.69.100
-gunzip -c ~/docker/meshwar-map/backups/wardrive_YYYYMMDD_HHMMSS.sql.gz \
-  | docker compose -f ~/docker/meshwar-map/docker-compose.yml exec -T postgres \
-    psql -U wardrive wardrive
+ssh vps004
+cd /opt/docker/meshwar-map
+gunzip -c backups/wardrive_YYYYMMDD_HHMMSS.sql.gz \
+  | docker compose exec -T postgres psql -U wardrive wardrive
 ```
 
-Secrets (`PG_PASSWORD`, `ADMIN_TOKEN`) are set in `/etc/environment` on apollo — not in any file in this repo.
+Secrets (`PG_PASSWORD`, `ADMIN_TOKEN`, `JWT_SECRET`, `CARTO_API_KEY`) are in `/opt/docker/meshwar-map/.env`
+on vps004 (root only), never in this repo.
 
 Full deployment instructions: `SELF_HOSTING.md`
 

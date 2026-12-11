@@ -26,7 +26,7 @@ source /etc/environment
 ### 2. Clone and start
 
 ```bash
-git clone https://github.com/george-viaud/meshwar-map
+git clone https://github.com/SpokaneMesh/meshwar-map
 cd meshwar-map
 docker compose up -d
 ```

@@ -61,10 +61,18 @@ Returns the geohash cells contributed by this token (used for "my data" map filt
 ### DELETE `/api/samples`
 Wipe all data. Requires `Authorization: Bearer <ADMIN_TOKEN>` header.
 
+## Upstream
+
+Maintained by Inland NW Mesh (Forgejo `inwmesh/wardrive`, mirrored to GitHub). It began as
+[mintylinux/meshwar-map](https://github.com/mintylinux/meshwar-map) (git remote `upstream`),
+branched in March 2026, and was rebuilt here as a Node.js + PostgreSQL + Redis server. We no
+longer follow george-viaud's fork (2026-12-11). Upstream's map changes are ported by hand when
+wanted; its server is Cloudflare Functions, so server fixes are re-done in `lib/` and `routes/`.
+
 ## Android App
 
 The companion Android app is at:
-https://github.com/george-viaud/Meshcore-Wardrive-Android
+https://github.com/InlandNWMesh/Meshcore-Wardrive-Android (releases: https://github.com/InlandNWMesh/Meshcore-Wardrive-Android/releases)
 
 Contributors need an invite from an admin — registration is at `/invite/:code`.
 Once registered, the Contributor Token is entered in the app's **Settings → Configure API**.
