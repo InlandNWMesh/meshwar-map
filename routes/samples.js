@@ -5,7 +5,7 @@ const router = express.Router();
 const db = require('../lib/db');
 const redis = require('../lib/redis');
 const { internalError } = require('../lib/auth');
-const { shardPrefix, decayFactor, computeSampleId, aggregateSamples } = require('../lib/aggregation');
+const { shardPrefix, decayFactor, computeSampleId, aggregateSamples, isValidCellHash, mergeCellRepeaters } = require('../lib/aggregation');
 const { createRateLimiter } = require('../lib/rateLimit');
 
 const EXPIRY_DAYS = 90;
@@ -141,6 +141,29 @@ router.post('/', (req, res) => {
   res.status(401).json({
     error: 'This endpoint requires a contributor token. Use POST /api/samples/YOUR_TOKEN instead.',
   });
+});
+
+// ── GET /api/samples/repeaters?cell=GEOHASH ──────────────────────────────────
+// The repeaters that heard one square on the map, for its popup. The map downloads
+// squares without these lists (they are most of a shard's size), so a tap asks here.
+
+router.get('/repeaters', async (req, res) => {
+  const cell = String(req.query.cell || '').toLowerCase();
+  if (!isValidCellHash(cell)) {
+    return res.status(400).json({ error: 'cell must be a geohash of 3 to 10 characters' });
+  }
+  try {
+    const rows = await db.query(
+      `SELECT repeaters FROM coverage_cells
+       WHERE shard_prefix = $1 AND geohash LIKE $2
+         AND last_update > NOW() - INTERVAL '${EXPIRY_DAYS} days'`,
+      [cell.slice(0, 3), `${cell}%`]
+    );
+    res.set('Cache-Control', 'public, max-age=120')
+      .json({ cell, repeaters: mergeCellRepeaters(rows.rows) });
+  } catch (err) {
+    internalError(res, err, 'GET /api/samples/repeaters');
+  }
 });
 
 // ── GET /api/samples/:key/validate ───────────────────────────────────────────

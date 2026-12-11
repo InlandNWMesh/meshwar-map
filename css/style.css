@@ -201,6 +201,28 @@ body {
     color: #00ff88;
 }
 
+/* "Heard by" list in a square's popup: one repeater per line, newest first */
+.repeater-list {
+    max-height: 9.5em;
+    overflow-y: auto;
+    margin-top: 2px;
+}
+
+.repeater-row {
+    white-space: nowrap;
+    line-height: 1.5;
+}
+
+.repeater-id {
+    font-family: monospace;
+    font-weight: 600;
+}
+
+.repeater-age {
+    color: #888;
+    font-size: 0.9em;
+}
+
 /* Modal for repeater details */
 .modal {
     display: none;

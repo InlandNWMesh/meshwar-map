@@ -26,6 +26,11 @@ Returns the shard index with coverage metadata.
 ### GET `/api/samples?prefixes=xyz,abc`
 Returns coverage cell data for the specified geohash shard prefixes.
 
+### GET `/api/samples/repeaters?cell=c2kx394`
+The repeaters that heard one map square (a geohash of 3 to 10 characters), each with its newest
+reading: `{"cell": "...", "repeaters": {"<nodeId>": {"name", "rssi", "snr", "lastSeen"}}}`.
+The map uses it to fill a square's "Heard by" list when it is tapped.
+
 ### POST `/api/samples/:token`
 Upload new samples. Requires a valid contributor token in the URL path.
 
