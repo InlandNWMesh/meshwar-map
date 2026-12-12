@@ -191,3 +191,14 @@ Managed via SQL migration files in `db/migrations/` (applied automatically at st
 ### Frontend
 
 `js/app.js` fetches the shard index on load, then lazily fetches shard data as the user pans/zooms. It re-aggregates precision-7 cells client-side to coarser precisions (5 or 6) for display at lower zoom levels. The `functions/` directory is legacy Cloudflare Pages Functions — not used by the self-hosted server.
+
+
+## Upstream contributions (Roger, 2026-12-12)
+
+Improvements that upstream (mintylinux) could use are sent back as small, separate PRs. When you
+commit one, file a Plane issue the same day as a child of
+[INWW-43](https://plane.lcnb.cc/labcrux/browse/INWW-43/) with the label `upstream`. Give it our commit,
+what upstream has today, and the porting effort. Exclusions: our server, branding, app ID, and
+anything upstream already fixed. Our code has drifted too far for cherry-picks, so port each change
+by hand onto a branch `upstream/<topic>` based on `upstream/main`, and build and test it there. PRs
+come from an InlandNWMesh fork of upstream, and each one is opened only with Roger's OK.
