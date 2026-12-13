@@ -802,6 +802,25 @@ function updateRepeaterMarkers(aggregated) {
 // ---------------------
 let detailsHash = null;   // geohash of the square shown in the panel
 let detailsCell = null;   // its data (kept: re-renders replace visibleCells)
+let detailsMatches = {};  // nodeId -> { repeater, km, certain } from CoreScope
+
+// Repeater locations from CoreScope (via /api/repeaters), loaded on first use.
+let scopeRepeaterIndex = null;
+let scopeRepeatersPromise = null;
+function loadScopeRepeaters() {
+    if (scopeRepeaterIndex) return Promise.resolve(scopeRepeaterIndex);
+    if (!scopeRepeatersPromise) {
+        scopeRepeatersPromise = fetch('/api/repeaters')
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (d && Array.isArray(d.repeaters)) scopeRepeaterIndex = RepeaterMatch.buildIndex(d.repeaters);
+                return scopeRepeaterIndex;
+            })
+            .catch(() => null)
+            .finally(() => { if (!scopeRepeaterIndex) scopeRepeatersPromise = null; }); // retry next open
+    }
+    return scopeRepeatersPromise;
+}
 
 function highlightRect(rect, on) {
     if (!rect) return;
@@ -832,6 +851,11 @@ function openCellDetails(hash, cell) {
     drawDetailsLinks();
     renderCellDetails();
     if (!cell.repeaters || cell.repeatersMissing) loadDetailsRepeaters(hash);
+    if (!scopeRepeaterIndex) {
+        loadScopeRepeaters().then(idx => {
+            if (idx && detailsHash === hash) { drawDetailsLinks(); renderCellDetails(); }
+        });
+    }
 }
 
 function closeCellDetails() {
@@ -878,7 +902,40 @@ function signalColor(rep) {
 
 function drawDetailsLinks() {
     clearRepeaterLinks();
-    if (detailsCell && detailsCell.repeaters) showRepeaterLinks(detailsHash, detailsCell);
+    detailsMatches = {};
+    if (!detailsCell || !detailsCell.repeaters || detailsCell.repeatersMissing) return;
+    if (scopeRepeaterIndex) drawScopeLinks(detailsHash, detailsCell);
+    else showRepeaterLinks(detailsHash, detailsCell);  // fallback: where each is heard best
+}
+
+// Lines from the square to each repeater's real location (CoreScope), labelled with its
+// short ID. Dashed when the ID is short and shared, and the nearest repeater was taken.
+function drawScopeLinks(hash, cell) {
+    const c = Geohash.center(hash);
+    const from = [c.lat, c.lon];
+    const ids = Object.keys(cell.repeaters).map(id => id.toUpperCase());
+    Object.entries(cell.repeaters).forEach(([nodeId, rep]) => {
+        // "BA" next to "BA8F71" in the same square is the same repeater heard with a
+        // shorter hash: don't guess a different "BA" for it.
+        const up = nodeId.toUpperCase();
+        const longer = ids.find(o => o.length > up.length && o.startsWith(up));
+        if (longer) { detailsMatches[nodeId] = { sameAs: longer }; return; }
+        const m = RepeaterMatch.match(scopeRepeaterIndex, nodeId, { lat: c.lat, lon: c.lon });
+        if (!m) return;
+        detailsMatches[nodeId] = m;
+        const to = [m.repeater.la, m.repeater.lo];
+        const color = signalColor(rep);
+        const line = L.polyline([from, to], {
+            color, weight: 3, opacity: 0.9, dashArray: m.certain ? null : '6, 6',
+        });
+        const name = m.repeater.n || rep.name || '';
+        line.bindTooltip(`<code>${escapeHtml(shortRepeaterId(nodeId))}</code> ${escapeHtml(name)}<br>${m.km.toFixed(1)} km${signalText(rep) ? ' · ' + escapeHtml(signalText(rep)) : ''}`,
+            { sticky: true, className: 'link-tooltip' });
+        linkLayer.addLayer(line);
+        linkLayer.addLayer(L.circleMarker(to, { radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 })
+            .bindTooltip(escapeHtml(shortRepeaterId(nodeId)), { permanent: true, direction: 'top', offset: [0, -6], className: 'rep-label' }));
+    });
+    activeLinksHash = hash;
 }
 
 // Squares download without their repeater lists unless the repeater overlay is on (keeps
@@ -930,19 +987,32 @@ function renderCellDetails(repeaterNote) {
     else if (!entries.length) heard = '<div class="cd-empty">No repeater has answered here yet.</div>';
     else heard = entries.map(([nodeId, rep]) => {
         const id = shortRepeaterId(nodeId);
-        const showName = rep.name && !id.startsWith(String(rep.name).toUpperCase()) && !String(rep.name).toUpperCase().startsWith(id);
+        const mm = detailsMatches[nodeId];
+        const sameAs = mm && mm.sameAs;
+        const m = mm && mm.repeater ? mm : null;
+        const ownName = rep.name && !id.startsWith(String(rep.name).toUpperCase()) && !String(rep.name).toUpperCase().startsWith(id) ? rep.name : null;
+        const displayName = ownName || (m && m.repeater.n) || null;
+        const showName = !!displayName;
         const color = signalColor(rep);
-        const sig = signalText(rep);
+        const where = sameAs
+            ? (shortRepeaterId(sameAs) === id ? 'same repeater, heard with a shorter ID' : `probably ${shortRepeaterId(sameAs)}`)
+            : m ? `${m.km.toFixed(1)} km${m.certain ? '' : ' (nearest with this ID)'}`
+            : (scopeRepeaterIndex ? 'location unknown' : '');
+        const sig = [signalText(rep), where].filter(Boolean).join(' · ');
         return `<div class="cd-rep repeater-link" data-cell="${escapeHtml(hash)}" data-node="${escapeHtml(nodeId)}" title="Signal details">
             <span class="cd-rep-dot" style="background:${color}"></span>
             <div class="cd-rep-main">
-                <div><code class="repeater-id">${escapeHtml(id)}</code>${showName ? ` <span class="cd-rep-name">${escapeHtml(rep.name)}</span>` : ''}</div>
+                <div><code class="repeater-id">${escapeHtml(id)}</code>${showName ? ` <span class="cd-rep-name">${escapeHtml(displayName)}</span>` : ''}</div>
                 <div class="cd-rep-meta">${sig ? `${escapeHtml(sig)} · ` : ''}${escapeHtml(timeAgo(rep.lastSeen))}</div>
             </div>
         </div>`;
     }).join('');
 
     const linked = entries.length && linkLayer.getLayers().length > 0;
+    const anyGuess = Object.values(detailsMatches).some(m => m.repeater && !m.certain);
+    const linkNote = scopeRepeaterIndex
+        ? `Lines go to each repeater's location from CoreScope.${anyGuess ? ' Dashed: a short ID several repeaters share; the nearest one is shown.' : ''}`
+        : 'Lines point to where each repeater is heard best on this map, not its exact location.';
     document.getElementById('cd-cell').textContent = hash;
     document.getElementById('cd-body').innerHTML = `
         <div class="cd-fresh" style="color:${freshness.color}">${escapeHtml(freshness.label)}</div>
@@ -957,7 +1027,7 @@ function renderCellDetails(repeaterNote) {
         ${total > 0 ? `<div class="cd-bar"><span style="width:${(cell.received / total) * 100}%"></span></div>` : ''}
         <div class="cd-section">Heard by</div>
         <div class="cd-reps">${heard}</div>
-        ${linked ? '<div class="cd-note">Lines point to where each repeater is heard best on this map, not its exact location.</div>' : ''}
+        ${linked ? `<div class="cd-note">${linkNote}</div>` : ''}
         <div class="cd-foot">
             Last update ${new Date(cell.lastUpdate).toLocaleString()}${cell.appVersion && cell.appVersion !== 'unknown' ? ` · app ${escapeHtml(cell.appVersion)}` : ''}<br>
             cell ${escapeHtml(hash)} · shard ${escapeHtml(hash.slice(0, 3))}

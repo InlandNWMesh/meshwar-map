@@ -891,3 +891,15 @@ body.light-theme .cd-section { color: #444; }
 @media (min-width: 769px) {
     body.details-open .leaflet-top.leaflet-right { right: 352px; }
 }
+
+/* Short ID label at each repeater on the map while a square's panel is open */
+.leaflet-tooltip.rep-label {
+    background: #1e1e1e;
+    color: #fff;
+    border: 1px solid #2979ff;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font: 600 11px monospace;
+    box-shadow: none;
+}
+.leaflet-tooltip.rep-label::before { display: none; }

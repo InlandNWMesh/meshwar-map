@@ -10,6 +10,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./lib/db');
 const redis = require('./lib/redis');
 const appConfig = require('./lib/app_config');
+const corescopeRepeaters = require('./lib/corescope_repeaters');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -28,6 +29,15 @@ app.use('/api/invite',        require('./routes/invite'));
 app.use('/api/admin',         require('./routes/admin'));
 app.use('/api/contributions', require('./routes/contributions'));
 app.use('/api/leaderboard',  require('./routes/leaderboard'));
+
+// Repeater locations from CoreScope (cached 15 min) for the map's repeater lines.
+app.get('/api/repeaters', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=600').json(await corescopeRepeaters.getRepeaters());
+  } catch (err) {
+    res.status(502).json({ error: 'repeater locations unavailable' });
+  }
+});
 
 app.get('/api/geofence', async (req, res) => {
   try {
