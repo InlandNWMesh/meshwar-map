@@ -844,7 +844,7 @@ async function loadUsers() {
       .map(r => `<option value="${r}"${r===u.role?' selected':''}>${r}</option>`).join('');
     return `
       <tr id="user-row-${u.id}">
-        <td><strong>${escHtml(u.username)}</strong>${isSelf ? ' <span style="font-size:11px;color:var(--text-muted)">(you)</span>' : ''}</td>
+        <td><strong>${escHtml(u.username)}</strong>${isSelf ? ' <span style="font-size:11px;color:var(--text-muted)">(you)</span>' : ''}${(u.radios||[]).length ? `<div style="font-size:11px;color:var(--text-muted);font-family:monospace" title="Radio linked in the app (opt-in): first 8 hex of its public key">&#128225; ${u.radios.map(escHtml).join(', ')}</div>` : ''}</td>
         <td>
           ${isSelf
             ? `<span class="role-pill ${u.role}">${u.role}</span>`

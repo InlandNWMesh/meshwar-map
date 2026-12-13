@@ -135,7 +135,11 @@ router.get('/users', async (req, res) => {
   if (!requireAuth(req, res, ['admin'])) return;
   try {
     const result = await db.query(
-      'SELECT id, username, role, enabled, created_at FROM admin_users ORDER BY created_at ASC'
+      `SELECT u.id, u.username, u.role, u.enabled, u.created_at,
+              COALESCE(array_agg(d.key_prefix ORDER BY d.last_seen DESC)
+                       FILTER (WHERE d.key_prefix IS NOT NULL), '{}') AS radios
+         FROM admin_users u LEFT JOIN contributor_devices d ON d.user_id = u.id
+        GROUP BY u.id ORDER BY u.created_at ASC`
     );
     res.json({ users: result.rows });
   } catch (err) {

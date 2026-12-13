@@ -7,6 +7,7 @@ const redis = require('../lib/redis');
 const { internalError } = require('../lib/auth');
 const { shardPrefix, decayFactor, computeSampleId, aggregateSamples, isValidCellHash, mergeCellRepeaters } = require('../lib/aggregation');
 const { createRateLimiter } = require('../lib/rateLimit');
+const { applyDeviceKey } = require('../lib/device_key');
 
 const EXPIRY_DAYS = 365;
 
@@ -281,6 +282,10 @@ router.post('/:key', async (req, res) => {
        VALUES ($1, $2, $3)`,
       [key, samples.length, JSON.stringify(samples)]
     );
+
+    // Opt-in radio link (INWW-65). Never fails the upload.
+    try { await applyDeviceKey(db, userId, req.body); }
+    catch (e) { console.error('device key:', e.message); }
 
     const withIds = samples.map(s => ({ ...s, __id: computeSampleId(s) }));
     const seenFlags = await Promise.all(withIds.map(s => redis.exists(`seen:${s.__id}`)));
