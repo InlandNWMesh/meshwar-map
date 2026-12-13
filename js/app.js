@@ -2305,3 +2305,13 @@ setInterval(loadData, 30000);
 }
 
 updateLegendColors();
+
+// A short explanation under each map switch, shown while the switch is on.
+function updateToggleNotes() {
+    document.querySelectorAll('.toggle-note[data-note-for]').forEach(note => {
+        const cb = document.getElementById(note.dataset.noteFor);
+        note.hidden = !(cb && cb.checked);
+    });
+}
+document.querySelectorAll('.layer-toggles input[type=checkbox]').forEach(cb => cb.addEventListener('change', updateToggleNotes));
+updateToggleNotes();
