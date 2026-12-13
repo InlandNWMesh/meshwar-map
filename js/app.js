@@ -688,10 +688,11 @@ function renderPopulationOverlay(coverage, precision, mapBounds) {
 
     const el = document.getElementById('population-summary');
     if (el) {
-        const parts = [];
-        if (neverCount) parts.push(`${Math.round(unsurveyedPop).toLocaleString()} residents in ${neverCount.toLocaleString()} never-surveyed cells`);
-        if (staleCount) parts.push(`${Math.round(stalePop).toLocaleString()} in ${staleCount.toLocaleString()} cells due for a resurvey (not driven in ${RESURVEY_DAYS} days, dashed)`);
-        el.textContent = parts.length ? parts.join(' · ') : 'No unsurveyed population in view';
+        // Numbers only go into this markup, so innerHTML is safe here.
+        const lines = ['Blue: people live here, but coverage is missing or old. Darker = more people.'];
+        if (neverCount) lines.push(`<b>Filled</b>: ${neverCount.toLocaleString()} squares never driven (${Math.round(unsurveyedPop).toLocaleString()} people)`);
+        if (staleCount) lines.push(`<b>Outlined</b>: ${staleCount.toLocaleString()} not driven in ${RESURVEY_DAYS} days (${Math.round(stalePop).toLocaleString()} people)`);
+        el.innerHTML = candidates.length ? lines.join('<br>') : 'Every populated square in view has recent coverage.';
     }
 }
 

@@ -6,7 +6,7 @@
     <title>MeshCore Wardrive Map</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="css/style.css?v=8" />
+    <link rel="stylesheet" href="css/style.css?v=9" />
 </head>
 <body>
     <div id="loading" class="loading">Loading wardrive data...</div>
@@ -90,7 +90,7 @@
             </div>
             <div class="toggle-item">
                 <input type="checkbox" id="toggle-population" onchange="togglePopulationLayer()">
-                <label for="toggle-population" title="Blue overlay: where people live that needs a drive (WA OFM 2025 estimates). Filled = never driven; dashed outline = last driven over 90 days ago. Darker blue = more people; recent growth counts double.">Show Survey Priority</label>
+                <label for="toggle-population" title="Blue squares: places where people live that have no recent wardrive coverage (population from WA OFM 2025 estimates). Filled = never driven; outlined = last driven over 90 days ago. Darker blue = more people; recent growth counts double.">Show Where to Drive</label>
             </div>
             <div id="population-summary" class="toggle-note"></div>
             <div class="toggle-item">
@@ -270,6 +270,6 @@
     <script src="js/geohash.js?v=2"></script>
     <script src="js/map-config.js"></script>
     <script src="js/repeater_match.js?v=1"></script>
-    <script src="js/app.js?v=18"></script>
+    <script src="js/app.js?v=20"></script>
 </body>
 </html>
