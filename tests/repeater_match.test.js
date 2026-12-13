@@ -77,3 +77,32 @@ describe('match', () => {
     expect(distanceKm(47.6588, -117.426, 46.0, -118.0)).toBeGreaterThan(180);
   });
 });
+
+describe('compactNodes extra fields', () => {
+  const [r] = compactNodes([{ role: 'room', public_key: 'AB'.repeat(32), name: 'Room', lat: 47.6, lon: -117.4,
+    hash_size: 3, battery_mv: 4012, first_seen: '2026-01-01T00:00:00Z', last_seen: '2026-12-01T00:00:00Z', relay_count_24h: 12 }]);
+  test('keeps the full key for links, and the path ID size', () => {
+    expect(r.p).toBe('ab'.repeat(32));
+    expect(r.h).toBe(3);
+    expect(r).toMatchObject({ r: 'room', b: 4012, a: 12, f: '2026-01-01T00:00:00Z' });
+  });
+  test('drops nonsense hash sizes and batteries', () => {
+    const [x] = compactNodes([{ role: 'repeater', public_key: 'cd'.repeat(32), lat: 47.6, lon: -117.4, hash_size: 9, battery_mv: 0 }]);
+    expect(x.h).toBeNull();
+    expect(x.b).toBeNull();
+  });
+});
+
+describe('heardByIds', () => {
+  const { heardByIds } = require('../routes/samples');
+  test('lists the 1- to 8-byte prefixes, upper case', () => {
+    expect(heardByIds('ba8f7172aaaabbbbcccc')).toEqual(['BA', 'BA8F', 'BA8F71', 'BA8F7172', 'BA8F7172AA', 'BA8F7172AAAA', 'BA8F7172AAAABB', 'BA8F7172AAAABBBB']);
+    expect(heardByIds('F5592F')).toEqual(['F5', 'F559', 'F5592F']);
+  });
+  test('rejects anything that is not hex', () => {
+    expect(heardByIds("BA'; DROP TABLE x")).toBeNull();
+    expect(heardByIds('')).toBeNull();
+    expect(heardByIds(undefined)).toBeNull();
+    expect(heardByIds('B')).toBeNull();
+  });
+});

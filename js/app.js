@@ -154,7 +154,18 @@ loadDisplayGeofence();
 // ---------------------
 const canvasRenderer = L.canvas({ padding: 0.5 });
 const coverageLayer = L.layerGroup().addTo(map);
-const repeaterLayer = L.layerGroup().addTo(map);
+// Repeaters from CoreScope, grouped into count bubbles when zoomed out.
+const repeaterLayer = L.markerClusterGroup ? L.markerClusterGroup({
+    maxClusterRadius: 45,
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: true,
+    chunkedLoading: true,
+    iconCreateFunction: (cluster) => {
+        const n = cluster.getChildCount();
+        const size = n < 10 ? 34 : n < 100 ? 40 : 46;
+        return L.divIcon({ className: 'rep-cluster', html: `<div><span>${n}</span></div>`, iconSize: [size, size] });
+    },
+}) : L.layerGroup();
 const linkLayer    = L.layerGroup().addTo(map);
 const heatmapLayer = L.layerGroup(); // Not added by default
 const populationLayer = L.layerGroup(); // Not added by default — survey-priority overlay
@@ -711,90 +722,57 @@ function updateHeatmap(aggregated) {
 // ---------------------
 // Repeater markers
 // ---------------------
+const REPEATER_MAX_AGE_DAYS = 30;   // hide repeaters CoreScope hasn't heard for this long
+let repeaterMarkersBuilt = false;
+
 function toggleRepeaterLayer() {
     showRepeaters = document.getElementById('toggle-repeaters').checked;
+    localStorage.setItem('showRepeaters', showRepeaters ? '1' : '0');
     if (showRepeaters) {
         map.addLayer(repeaterLayer);
-        // Force a full (non-slim) refetch so repeater data is present.
-        // Clear cached versions to trigger loadVisibleShards to re-request.
-        cachedShardVersions = {};
-        loadVisibleShards().then(() => {
-            if (cachedCoverage) {
-                const aggregated = aggregateAtPrecision(cachedCoverage, parseInt(document.getElementById('resolution-selector').value));
-                updateRepeaterMarkers(aggregated);
-            }
-        });
+        updateRepeaterMarkers();
     } else {
         map.removeLayer(repeaterLayer);
     }
+    if (detailsHash) drawDetailsLinks();   // its labels depend on whether markers show
 }
 
-function updateRepeaterMarkers(aggregated) {
-    if (!showRepeaters) return;
-    repeaterLayer.clearLayers();
+// The ID a repeater puts in packet paths: the first hash_size bytes of its key.
+function repeaterLabel(r) {
+    return r.k.slice(0, (r.h || 1) * 2);
+}
 
-    // Collect best signal per repeater across all cells
-    const repeaters = {};
+function repeaterStatus(r) {
+    const days = ageInDays(r.s);
+    if (days < 1) return { cls: 'online', color: '#00e676', text: `Heard by CoreScope ${timeAgo(r.s)}` };
+    if (days < 7) return { cls: 'quiet', color: '#ffaa00', text: `Last heard by CoreScope ${timeAgo(r.s)}` };
+    return { cls: 'stale', color: '#9e9e9e', text: `Not heard by CoreScope for ${Math.floor(days)} days` };
+}
 
-    Object.entries(aggregated).forEach(([hash, cell]) => {
-        if (!cell.repeaters || typeof cell.repeaters !== 'object') return;
-
-        const center = Geohash.center(hash);
-
-        // Geofence display filter
-        if (displayGeofence && !pointInPolygon(center.lat, center.lon, displayGeofence)) return;
-
-        Object.entries(cell.repeaters).forEach(([nodeId, rep]) => {
-            const existing = repeaters[nodeId];
-            const rssi = rep.rssi || -999;
-
-            // Keep the entry with the best (highest) RSSI
-            if (!existing || rssi > (existing.rssi || -999)) {
-                repeaters[nodeId] = {
-                    ...rep,
-                    nodeId: nodeId,
-                    lat: center.lat,
-                    lon: center.lon,
-                    cellCount: (existing?.cellCount || 0) + 1
-                };
-            } else {
-                repeaters[nodeId].cellCount = (existing.cellCount || 0) + 1;
-            }
-        });
+// Called on every render; builds the markers once, from CoreScope's list.
+function updateRepeaterMarkers() {
+    if (!showRepeaters || repeaterMarkersBuilt) return;
+    loadScopeRepeaters().then(() => {
+        if (!scopeRepeaterList || repeaterMarkersBuilt) return;
+        repeaterMarkersBuilt = true;
+        const cutoff = Date.now() - REPEATER_MAX_AGE_DAYS * 86400000;
+        const markers = [];
+        for (const r of scopeRepeaterList) {
+            if ((Date.parse(r.s) || 0) < cutoff) continue;
+            const st = repeaterStatus(r);
+            const icon = L.divIcon({
+                className: 'rep-pill-anchor',
+                html: `<div class="rep-pill rep-${st.cls}${r.r === 'room' ? ' rep-room' : ''}">${escapeHtml(repeaterLabel(r))}</div>`,
+                iconSize: null,
+            });
+            const m = L.marker([r.la, r.lo], { icon, title: r.n || repeaterLabel(r), riseOnHover: true });
+            m.on('click', (e) => { L.DomEvent.stopPropagation(e); openRepeaterDetails(r); });
+            markers.push(m);
+        }
+        if (repeaterLayer.addLayers) repeaterLayer.addLayers(markers);
+        else markers.forEach(m => repeaterLayer.addLayer(m));
+        console.log(`Plotted ${markers.length} repeaters from CoreScope`);
     });
-
-    const mapBounds = map.getBounds();
-
-    Object.values(repeaters).forEach(rep => {
-        // Viewport culling
-        if (!mapBounds.contains([rep.lat, rep.lon])) return;
-
-        const icon = L.divIcon({
-            className: 'repeater-marker-icon',
-            html: '📡',
-            iconSize: [24, 24],
-            iconAnchor: [12, 12]
-        });
-
-        const rssiText = rep.rssi !== null && rep.rssi !== -999 ? `${rep.rssi} dBm` : 'N/A';
-        const snrText = rep.snr !== null ? `${rep.snr} dB` : 'N/A';
-
-        const marker = L.marker([rep.lat, rep.lon], { icon: icon });
-        marker.bindPopup(`
-            <div class="popup-content">
-                <div style="font-weight: bold; color: #00e676; margin-bottom: 8px;">📡 ${rep.name || rep.nodeId}</div>
-                <div><span class="popup-label">Node ID:</span> ${rep.nodeId}</div>
-                <div><span class="popup-label">Best RSSI:</span> <strong style="color: #00e676;">${rssiText}</strong></div>
-                <div><span class="popup-label">SNR:</span> <strong style="color: #00e676;">${snrText}</strong></div>
-                <div><span class="popup-label">Cells Heard:</span> ${rep.cellCount}</div>
-                <div><span class="popup-label">Last Seen:</span> ${rep.lastSeen ? new Date(rep.lastSeen).toLocaleDateString() : 'N/A'}</div>
-            </div>
-        `);
-
-        repeaterLayer.addLayer(marker);
-    });
-
-    console.log(`Plotted ${Object.keys(repeaters).length} repeater markers`);
 }
 
 // ---------------------
@@ -803,9 +781,13 @@ function updateRepeaterMarkers(aggregated) {
 let detailsHash = null;   // geohash of the square shown in the panel
 let detailsCell = null;   // its data (kept: re-renders replace visibleCells)
 let detailsMatches = {};  // nodeId -> { repeater, km, certain } from CoreScope
+let detailsRepeater = null;          // CoreScope repeater shown in the panel instead of a square
+let detailsRepeaterCoverage = null;  // its squares from /api/samples/heard-by, once loaded
 
 // Repeater locations from CoreScope (via /api/repeaters), loaded on first use.
 let scopeRepeaterIndex = null;
+let scopeRepeaterList = null;
+let scopeSource = null;           // CoreScope base URL, for links
 let scopeRepeatersPromise = null;
 function loadScopeRepeaters() {
     if (scopeRepeaterIndex) return Promise.resolve(scopeRepeaterIndex);
@@ -813,7 +795,11 @@ function loadScopeRepeaters() {
         scopeRepeatersPromise = fetch('/api/repeaters')
             .then(r => (r.ok ? r.json() : null))
             .then(d => {
-                if (d && Array.isArray(d.repeaters)) scopeRepeaterIndex = RepeaterMatch.buildIndex(d.repeaters);
+                if (d && Array.isArray(d.repeaters)) {
+                    scopeRepeaterList = d.repeaters;
+                    scopeSource = d.source || null;
+                    scopeRepeaterIndex = RepeaterMatch.buildIndex(d.repeaters);
+                }
                 return scopeRepeaterIndex;
             })
             .catch(() => null)
@@ -838,7 +824,9 @@ function highlightRect(rect, on) {
 }
 
 function openCellDetails(hash, cell) {
+    if (detailsRepeater) closeCellDetails();
     if (detailsHash && detailsHash !== hash) highlightRect(visibleRectangles[detailsHash], false);
+    document.querySelector('#cell-details .cd-title').textContent = 'Square details';
     detailsHash = hash;
     detailsCell = cell;
     highlightRect(visibleRectangles[hash], true);
@@ -859,10 +847,12 @@ function openCellDetails(hash, cell) {
 }
 
 function closeCellDetails() {
-    if (!detailsHash) return;
-    highlightRect(visibleRectangles[detailsHash], false);
+    if (!detailsHash && !detailsRepeater) return;
+    if (detailsHash) highlightRect(visibleRectangles[detailsHash], false);
     detailsHash = null;
     detailsCell = null;
+    detailsRepeater = null;
+    detailsRepeaterCoverage = null;
     clearRepeaterLinks();
     document.getElementById('cell-details').classList.add('hidden');
     document.body.classList.remove('details-open');
@@ -872,9 +862,11 @@ function closeCellDetails() {
 // desktop, bottom sheet on phones).
 function keepSquareInView(hash) {
     const rect = visibleRectangles[hash];
-    if (!rect) return;
+    if (rect) keepBoundsInView(rect.getBounds());
+}
+
+function keepBoundsInView(b) {
     const size = map.getSize();
-    const b = rect.getBounds();
     const ne = map.latLngToContainerPoint(b.getNorthEast());
     const sw = map.latLngToContainerPoint(b.getSouthWest());
     const phone = window.matchMedia('(max-width: 768px)').matches;
@@ -932,8 +924,11 @@ function drawScopeLinks(hash, cell) {
         line.bindTooltip(`<code>${escapeHtml(shortRepeaterId(nodeId))}</code> ${escapeHtml(name)}<br>${m.km.toFixed(1)} km${signalText(rep) ? ' · ' + escapeHtml(signalText(rep)) : ''}`,
             { sticky: true, className: 'link-tooltip' });
         linkLayer.addLayer(line);
-        linkLayer.addLayer(L.circleMarker(to, { radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 })
-            .bindTooltip(escapeHtml(shortRepeaterId(nodeId)), { permanent: true, direction: 'top', offset: [0, -6], className: 'rep-label' }));
+        const dot = L.circleMarker(to, { radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 });
+        if (!showRepeaters) {   // the repeater markers already carry the ID
+            dot.bindTooltip(escapeHtml(shortRepeaterId(nodeId)), { permanent: true, direction: 'top', offset: [0, -6], className: 'rep-label' });
+        }
+        linkLayer.addLayer(dot);
     });
     activeLinksHash = hash;
 }
@@ -1035,8 +1030,146 @@ function renderCellDetails(repeaterNote) {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && detailsHash && !document.querySelector('.modal.show')) closeCellDetails();
+    if (e.key === 'Escape' && (detailsHash || detailsRepeater) && !document.querySelector('.modal.show')) closeCellDetails();
 });
+
+// ---------------------
+// Repeater details (same panel): CoreScope facts plus where wardrivers heard it
+// ---------------------
+function openRepeaterDetails(r) {
+    closeCellDetails();
+    detailsRepeater = r;
+    document.getElementById('info-panel')?.classList.add('hidden');
+    const panel = document.getElementById('cell-details');
+    panel.querySelector('.cd-title').textContent = r.n || 'Repeater';
+    panel.classList.remove('hidden');
+    panel.scrollTop = 0;
+    document.body.classList.add('details-open');
+    keepBoundsInView(L.latLngBounds([[r.la, r.lo], [r.la, r.lo]]));
+    renderRepeaterDetails();
+    loadRepeaterCoverage(r);
+}
+
+async function loadRepeaterCoverage(r) {
+    let data = null;
+    try {
+        const resp = await fetch(`/api/samples/heard-by?key=${encodeURIComponent(r.k)}`);
+        if (resp.ok) data = await resp.json();
+    } catch (_) { /* shown as unavailable below */ }
+    if (detailsRepeater !== r) return;
+    if (!data || !Array.isArray(data.cells)) { detailsRepeaterCoverage = { error: true }; renderRepeaterDetails(); return; }
+
+    // One reading per square: the best among the IDs that really are this repeater.
+    const byCell = {};
+    const score = (x) => (x.rssi != null && x.rssi > -999 ? x.rssi : (x.snr != null ? x.snr * 3 - 100 : -999));
+    for (const row of data.cells) {
+        const c = Geohash.center(row.c);
+        const m = RepeaterMatch.match(scopeRepeaterIndex, row.id, { lat: c.lat, lon: c.lon });
+        if (!m || m.repeater.k !== r.k) continue;
+        const prev = byCell[row.c];
+        const certain = m.certain || (prev ? prev.certain : false);
+        if (!prev || score(row) > score(prev)) byCell[row.c] = { ...row, lat: c.lat, lon: c.lon, km: m.km, certain };
+        else prev.certain = certain;
+    }
+    detailsRepeaterCoverage = { cells: Object.values(byCell), truncated: data.truncated };
+    drawRepeaterCoverageLinks();
+    renderRepeaterDetails();
+}
+
+function drawRepeaterCoverageLinks() {
+    clearRepeaterLinks();
+    const r = detailsRepeater, cov = detailsRepeaterCoverage;
+    if (!r || !cov || !cov.cells) return;
+    const from = [r.la, r.lo];
+    for (const cell of cov.cells) {
+        linkLayer.addLayer(L.polyline([from, [cell.lat, cell.lon]], {
+            renderer: canvasRenderer, color: signalColor(cell), weight: 1.5,
+            opacity: cell.certain ? 0.6 : 0.35, dashArray: cell.certain ? null : '2, 5',
+            interactive: false,
+        }));
+    }
+    linkLayer.addLayer(L.circleMarker(from, { radius: 7, color: '#2979ff', weight: 3, fillColor: '#ffffff', fillOpacity: 1, interactive: false }));
+}
+
+// Small SNR-against-distance scatter (log distance), one dot per square.
+function signalDistancePlot(cells) {
+    const pts = cells.filter(c => c.snr != null && c.km > 0);
+    if (pts.length < 2) return '';
+    const W = 300, H = 140, L0 = 30, R0 = 8, T0 = 8, B0 = 22;
+    const maxKm = Math.max(1, ...pts.map(p => p.km));
+    const xMin = Math.log10(0.1), xMax = Math.log10(maxKm * 1.2);
+    const yMin = Math.min(-20, ...pts.map(p => p.snr)), yMax = Math.max(15, ...pts.map(p => p.snr));
+    const x = km => L0 + (Math.log10(Math.max(0.1, km)) - xMin) / (xMax - xMin) * (W - L0 - R0);
+    const y = snr => T0 + (yMax - snr) / (yMax - yMin) * (H - T0 - B0);
+    let g = '';
+    for (const v of [-20, -10, 0, 10]) {
+        if (v < yMin || v > yMax) continue;
+        g += `<line x1="${L0}" x2="${W - R0}" y1="${y(v)}" y2="${y(v)}" class="sp-grid"/><text x="${L0 - 4}" y="${y(v) + 3}" class="sp-lab" text-anchor="end">${v}</text>`;
+    }
+    for (const km of [0.1, 0.3, 1, 3, 10, 30, 100]) {
+        if (km > maxKm * 1.2) break;
+        g += `<text x="${x(km)}" y="${H - 6}" class="sp-lab" text-anchor="middle">${km}</text>`;
+    }
+    const dots = pts.map(p => `<circle cx="${x(p.km).toFixed(1)}" cy="${y(p.snr).toFixed(1)}" r="2.6" fill="${signalColor(p)}" fill-opacity="${p.certain ? 0.9 : 0.35}"/>`).join('');
+    return `<div class="cd-section">Signal vs distance</div>
+        <svg class="signal-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="SNR against distance">${g}${dots}</svg>
+        <div class="cd-note">SNR (dB) against distance (km, log scale).</div>`;
+}
+
+function renderRepeaterDetails() {
+    const r = detailsRepeater;
+    if (!r) return;
+    const st = repeaterStatus(r);
+    const label = repeaterLabel(r);
+    const row = (icon, text, color) =>
+        `<div class="rd-row"><span class="rd-ico"${color ? ` style="color:${color}"` : ''}>${icon}</span><span>${text}</span></div>`;
+    const tile = (value, lab, color) =>
+        `<div class="cd-tile"><div class="cd-tile-value"${color ? ` style="color:${color}"` : ''}>${value}</div><div class="cd-tile-label">${lab}</div></div>`;
+
+    const info = [
+        row('●', escapeHtml(st.text), st.color),
+        row('#', `<code>${escapeHtml(label)}</code> <span class="rd-dim">(${escapeHtml(r.k)}…)</span>`),
+        row('⇄', r.h ? `Path ID: ${r.h} byte${r.h > 1 ? 's' : ''}` : 'Path ID size unknown'),
+        r.f ? row('◷', `First heard ${escapeHtml(new Date(r.f).toLocaleDateString())} (${Math.floor(ageInDays(r.f))} days ago)`) : '',
+        r.b ? row('▮', `Battery ${(r.b / 1000).toFixed(2)} V`) : '',
+        r.a != null ? row('↗', `Relayed ${r.a.toLocaleString()} packets in the last 24 h`) : '',
+    ].join('');
+
+    const cov = detailsRepeaterCoverage;
+    let coverage;
+    if (!cov) coverage = '<div class="cd-empty">Loading…</div>';
+    else if (cov.error) coverage = '<div class="cd-empty">Couldn\'t load wardrive data for this repeater.</div>';
+    else if (!cov.cells.length) coverage = '<div class="cd-empty">No wardrive ping has reached this repeater yet.</div>';
+    else {
+        const cells = cov.cells;
+        const best = (key) => { const v = cells.map(c => c[key]).filter(v => v != null && v > -999); return v.length ? Math.max(...v) : null; };
+        const bestSnr = best('snr'), bestRssi = best('rssi');
+        const certainCells = cells.filter(c => c.certain);
+        const maxKm = Math.max(...(certainCells.length ? certainCells : cells).map(c => c.km));
+        const last = cells.reduce((a, c) => ((Date.parse(c.t) || 0) > (Date.parse(a) || 0) ? c.t : a), null);
+        const guesses = cells.length - certainCells.length;
+        coverage = `
+            <div class="cd-tiles">
+                ${tile(cells.length.toLocaleString(), 'Squares')}
+                ${tile(maxKm.toFixed(1) + ' km', 'Max range', '#2979ff')}
+                ${tile(escapeHtml(timeAgo(last)), 'Last heard')}
+                ${tile(bestSnr == null ? '–' : bestSnr + ' dB', 'Best SNR', bestSnr == null ? null : signalColor({ snr: bestSnr }))}
+                ${tile(bestRssi == null ? '–' : bestRssi + ' dBm', 'Best RSSI', bestRssi == null ? null : signalColor({ rssi: bestRssi }))}
+                ${tile(guesses ? certainCells.length.toLocaleString() : 'all', 'Certain')}
+            </div>
+            ${signalDistancePlot(cells)}
+            <div class="cd-note">Lines go to every square where a wardrive ping reached it.${guesses ? ` ${guesses} square${guesses > 1 ? 's' : ''} only recorded a short ID that other repeaters share (this is the nearest one with it): those are faint and dotted, and left out of max range.` : ''}${cov.truncated ? ' Only the first 5,000 squares are shown.' : ''}</div>`;
+    }
+
+    const scope = scopeSource && r.p ? `${scopeSource}/#/nodes/${encodeURIComponent(r.p)}` : null;
+    document.getElementById('cd-cell').textContent = r.r === 'room' ? 'room server' : 'repeater';
+    document.getElementById('cd-body').innerHTML = `
+        <div class="rd-info">${info}</div>
+        <div class="cd-section">Wardrive coverage</div>
+        ${coverage}
+        ${scope ? `<a class="rd-link" href="${escapeHtml(scope)}" target="_blank" rel="noopener">Open in CoreScope ↗</a>` : ''}
+        <div class="cd-foot">Location and status from CoreScope</div>`;
+}
 
 // Tapping empty map closes the panel (squares stop their own clicks), except while measuring.
 map.on('click', () => { if (!measureActive) closeCellDetails(); });
@@ -1460,7 +1593,7 @@ map.on('zoomend', onViewportChange);
 
 // Hover over cells to show repeater link lines
 map.on('mousemove', (e) => {
-    if (detailsHash) return;  // the open square's lines stay until the panel closes
+    if (detailsHash || detailsRepeater) return;  // the open panel's lines stay until it closes
     const latlng = e.latlng;
     for (const [hash, rect] of Object.entries(visibleRectangles)) {
         if (rect.getBounds().contains(latlng)) {
@@ -1477,7 +1610,7 @@ map.on('mousemove', (e) => {
     }
 });
 map.on('mouseout', () => {
-    if (detailsHash) return;
+    if (detailsHash || detailsRepeater) return;
     hoveredHash = null;
     clearRepeaterLinks();
 });
@@ -2055,3 +2188,9 @@ loadData();
 
 // Auto-refresh every 30 seconds
 setInterval(loadData, 30000);
+
+// Remember the repeater-markers switch between visits.
+if (localStorage.getItem('showRepeaters') === '1') {
+    const cb = document.getElementById('toggle-repeaters');
+    if (cb) { cb.checked = true; toggleRepeaterLayer(); }
+}

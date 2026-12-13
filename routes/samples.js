@@ -9,6 +9,15 @@ const { shardPrefix, decayFactor, computeSampleId, aggregateSamples, isValidCell
 const { createRateLimiter } = require('../lib/rateLimit');
 
 const EXPIRY_DAYS = 365;
+
+// The short IDs a repeater can be stored under: its key's first 1..8 bytes, upper case.
+function heardByIds(key) {
+  const hex = String(key || '').toUpperCase();
+  if (!/^[0-9A-F]{2,64}$/.test(hex)) return null;
+  const ids = [];
+  for (let len = 2; len <= Math.min(hex.length, 16); len += 2) ids.push(hex.slice(0, len));
+  return ids;
+}
 const CACHE_TTL = 120;
 const DEDUP_TTL = 60 * 60 * 24 * 90;
 
@@ -163,6 +172,39 @@ router.get('/repeaters', async (req, res) => {
       .json({ cell, repeaters: mergeCellRepeaters(rows.rows) });
   } catch (err) {
     internalError(res, err, 'GET /api/samples/repeaters');
+  }
+});
+
+// ── GET /api/samples/heard-by?key=<hex> ──────────────────────────────────────
+// Every stored square where a repeater was heard, under any of the short IDs it can be
+// recorded as (the first 1 to 8 bytes of its key). The map decides which 1-byte matches
+// really are this repeater, because only it knows the other candidates nearby.
+
+const HEARD_BY_LIMIT = 5000;
+
+router.get('/heard-by', async (req, res) => {
+  const ids = heardByIds(req.query.key);
+  if (!ids) return res.status(400).json({ error: 'key must be 2 to 64 hex characters' });
+  try {
+    const rows = await db.query(
+      `SELECT c.geohash, r.key AS id, r.value AS rep
+       FROM coverage_cells c, jsonb_each(c.repeaters) r
+       WHERE c.repeaters ?| $1::text[] AND r.key = ANY($1::text[])
+         AND c.last_update > NOW() - INTERVAL '${EXPIRY_DAYS} days'
+       LIMIT ${HEARD_BY_LIMIT + 1}`,
+      [ids]
+    );
+    const cells = rows.rows.slice(0, HEARD_BY_LIMIT).map(row => ({
+      c: row.geohash,
+      id: row.id,
+      rssi: row.rep?.rssi ?? null,
+      snr: row.rep?.snr ?? null,
+      t: row.rep?.lastSeen ?? null,
+    }));
+    res.set('Cache-Control', 'public, max-age=120')
+      .json({ ids, truncated: rows.rows.length > HEARD_BY_LIMIT, cells });
+  } catch (err) {
+    internalError(res, err, 'GET /api/samples/heard-by');
   }
 });
 
@@ -472,3 +514,4 @@ router.delete('/', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.heardByIds = heardByIds;

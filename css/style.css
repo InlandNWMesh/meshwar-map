@@ -903,3 +903,66 @@ body.light-theme .cd-section { color: #444; }
     box-shadow: none;
 }
 .leaflet-tooltip.rep-label::before { display: none; }
+
+/* ── Repeater markers (CoreScope locations) ─────────────────────────────── */
+.rep-pill-anchor { width: 0 !important; height: 0 !important; background: none; border: none; }
+.rep-pill {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    background: #1f2328;
+    color: #fff;
+    font: 700 12px/1 monospace;
+    letter-spacing: 0.02em;
+    padding: 4px 7px;
+    border-radius: 8px;
+    border: 2px solid #00e676;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+}
+.rep-pill:hover { background: #2979ff; }
+.rep-pill.rep-quiet { border-color: #ffaa00; }
+.rep-pill.rep-stale { border-color: #9e9e9e; color: #ccc; }
+.rep-pill.rep-room { border-style: dashed; }
+
+.rep-cluster { background: none; }
+.rep-cluster div {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #1f2328;
+    border: 3px solid #00c853;
+    box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.25), 0 1px 4px rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+.rep-cluster span { color: #fff; font: 700 13px sans-serif; }
+
+/* ── Repeater details (in the details panel) ─────────────────────────────── */
+.rd-info { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.rd-row { display: flex; gap: 8px; font-size: 13px; color: #ddd; align-items: baseline; }
+.rd-ico { width: 14px; text-align: center; color: #888; flex: none; }
+.rd-dim { color: #888; font-size: 11px; }
+.rd-link {
+    display: block;
+    margin-top: 14px;
+    text-align: center;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(41, 121, 255, 0.15);
+    border: 1px solid #2979ff;
+    color: #82b1ff;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+}
+.rd-link:hover { background: rgba(41, 121, 255, 0.3); }
+.signal-plot { width: 100%; height: auto; display: block; background: rgba(255, 255, 255, 0.03); border-radius: 6px; }
+.signal-plot .sp-grid { stroke: rgba(255, 255, 255, 0.12); stroke-width: 1; }
+.signal-plot .sp-lab { fill: #999; font: 9px sans-serif; }
+body.light-theme .rd-row { color: #333; }
+body.light-theme .signal-plot { background: rgba(0, 0, 0, 0.03); }
+body.light-theme .signal-plot .sp-grid { stroke: rgba(0, 0, 0, 0.12); }
+body.light-theme .signal-plot .sp-lab { fill: #666; }
