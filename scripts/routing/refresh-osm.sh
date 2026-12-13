@@ -9,7 +9,7 @@ ROOT=$PWD
 mkdir -p routing/osm routing/valhalla
 BBOX="-121.75,44.75,-113.1,50.55"     # same box as routes/plan.js and the drivable-squares file
 
-docker build -q -t wardrive-osm -f scripts/routing/Dockerfile.osm scripts/routing >/dev/null
+docker build -q --network host -t wardrive-osm -f scripts/routing/Dockerfile.osm scripts/routing >/dev/null
 docker run --rm --network host -u "$(id -u):$(id -g)" -v "$ROOT/routing/osm:/w" -w /w wardrive-osm sh -c "
   set -e
   for s in washington idaho oregon montana; do
@@ -20,6 +20,8 @@ docker run --rm --network host -u "$(id -u):$(id -g)" -v "$ROOT/routing/osm:/w" 
   osmium extract --bbox=$BBOX --strategy=smart merged.osm.pbf -o region.osm.pbf --overwrite
   rm -f merged.osm.pbf"
 mv routing/osm/region.osm.pbf routing/valhalla/region.osm.pbf
+# The engine runs as ROUTING_UID (docker-compose.routing.yml) and writes its tiles here.
+[ "$(id -u)" = 0 ] && chown -R "${ROUTING_UID:-1000}:${ROUTING_GID:-1000}" routing/valhalla
 echo "road data: $(du -h routing/valhalla/region.osm.pbf | cut -f1), $(date -I)"
 
 # Restart the engine so it rebuilds (only if it is already running; deploy.sh starts it first time).

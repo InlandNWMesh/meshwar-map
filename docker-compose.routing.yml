@@ -18,7 +18,9 @@ services:
       serve_tiles: "True"
       build_elevation: "False"
       build_admins: "True"
-      build_time_zones: "True"
+      # No timezone download: containers on vps004 can't resolve names (Docker bridge vs
+      # NetBird DNS), and routing doesn't need time zones.
+      build_time_zones: "False"
       server_threads: "2"
       # Rebuild the road tiles when region.osm.pbf changes (the monthly refresh).
       use_tiles_ignore_pbf: "False"
