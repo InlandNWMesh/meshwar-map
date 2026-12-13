@@ -24,6 +24,14 @@ describe('compactNodes', () => {
   test('trims to 12 hex of key, upper case, and rounded coordinates', () => {
     expect(out[0]).toMatchObject({ k: 'BA8F71AAAAAA', la: 47.665, lo: -117.419 });
   });
+  test('drops repeaters outside the 200-mile area, like the samples', () => {
+    const far = compactNodes([
+      { role: 'repeater', public_key: 'aa'.repeat(32), name: 'Los Angeles', lat: 34.05, lon: -118.24 },
+      { role: 'repeater', public_key: 'bb'.repeat(32), name: 'Marysville', lat: 48.10069, lon: -122.15477 },
+    ]);
+    expect(far).toEqual([]);
+  });
+
   test('survives junk', () => {
     expect(compactNodes(null)).toEqual([]);
     expect(compactNodes([null, {}, { role: 'repeater', public_key: 'xyz', lat: 1, lon: 1 }])).toEqual([]);
