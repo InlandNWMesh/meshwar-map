@@ -155,6 +155,9 @@ loadDisplayGeofence();
 // Layer groups
 // ---------------------
 const canvasRenderer = L.canvas({ padding: 0.5 });
+// Repeater focus view: its lines and squares draw above the (faded) coverage.
+map.createPane('focusPane').style.zIndex = 450;
+const focusRenderer = L.canvas({ padding: 0.5, pane: 'focusPane' });
 const coverageLayer = L.layerGroup().addTo(map);
 // Repeaters from CoreScope, grouped into count bubbles when zoomed out.
 const repeaterLayer = L.markerClusterGroup ? L.markerClusterGroup({
@@ -763,7 +766,7 @@ function toggleRepeaterLayer() {
     showRepeaters = document.getElementById('toggle-repeaters').checked;
     localStorage.setItem('showRepeaters', showRepeaters ? '1' : '0');
     if (showRepeaters) {
-        map.addLayer(repeaterLayer);
+        if (!detailsRepeater) map.addLayer(repeaterLayer);
         updateRepeaterMarkers();
     } else {
         map.removeLayer(repeaterLayer);
@@ -885,6 +888,7 @@ function closeCellDetails() {
     if (detailsHash) highlightRect(visibleRectangles[detailsHash], false);
     detailsHash = null;
     detailsCell = null;
+    if (detailsRepeater) setRepeaterFocus(null);
     detailsRepeater = null;
     detailsRepeaterCoverage = null;
     clearRepeaterLinks();
@@ -1073,6 +1077,7 @@ document.addEventListener('keydown', (e) => {
 function openRepeaterDetails(r) {
     closeCellDetails();
     detailsRepeater = r;
+    setRepeaterFocus(r);
     document.getElementById('info-panel')?.classList.add('hidden');
     const panel = document.getElementById('cell-details');
     panel.querySelector('.cd-title').textContent = r.n || 'Repeater';
@@ -1108,6 +1113,44 @@ async function loadRepeaterCoverage(r) {
     detailsRepeaterCoverage = { cells: Object.values(byCell), truncated: data.truncated };
     drawRepeaterCoverageLinks();
     renderRepeaterDetails();
+    fitRepeaterCoverage(r, detailsRepeaterCoverage.cells);
+}
+
+// Zoom out (never in) so the repeater and every square that reached it are on screen,
+// clear of the panel.
+function fitRepeaterCoverage(r, cells) {
+    if (!cells.length) return;
+    const pts = [[r.la, r.lo], ...cells.filter(c => c.certain).map(c => [c.lat, c.lon])];
+    if (pts.length < 2) pts.push(...cells.map(c => [c.lat, c.lon]));
+    const bounds = L.latLngBounds(pts);
+    const phone = window.matchMedia('(max-width: 768px)').matches;
+    const size = map.getSize();
+    const opts = phone
+        ? { paddingTopLeft: [20, 70], paddingBottomRight: [20, Math.round(size.y * 0.55) + 10] }
+        : { paddingTopLeft: [30, 30], paddingBottomRight: [380, 30] };
+    if (map.getBounds().contains(bounds) && !phone) { keepBoundsInView(bounds); return; }
+    map.fitBounds(bounds, { ...opts, maxZoom: map.getZoom(), animate: true });
+}
+
+// Focus on one repeater, like MeshMapper's detail view: the other repeaters go, the
+// coverage fades, and only this repeater, its lines and its squares stand out.
+let focusMarker = null;
+function setRepeaterFocus(r) {
+    const coverageCanvas = canvasRenderer._container;
+    if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
+    if (r) {
+        if (map.hasLayer(repeaterLayer)) map.removeLayer(repeaterLayer);
+        if (coverageCanvas) coverageCanvas.style.opacity = '0.3';
+        const icon = L.divIcon({
+            className: 'rep-pill-anchor',
+            html: `<div class="rep-pill rep-focus">${escapeHtml(repeaterLabel(r))}</div>`,
+            iconSize: null,
+        });
+        focusMarker = L.marker([r.la, r.lo], { icon, interactive: false, zIndexOffset: 1000 }).addTo(map);
+    } else {
+        if (coverageCanvas) coverageCanvas.style.opacity = '';
+        if (showRepeaters) map.addLayer(repeaterLayer);
+    }
 }
 
 function drawRepeaterCoverageLinks() {
@@ -1117,12 +1160,19 @@ function drawRepeaterCoverageLinks() {
     const from = [r.la, r.lo];
     for (const cell of cov.cells) {
         linkLayer.addLayer(L.polyline([from, [cell.lat, cell.lon]], {
-            renderer: canvasRenderer, color: signalColor(cell), weight: 1.5,
-            opacity: cell.certain ? 0.6 : 0.35, dashArray: cell.certain ? null : '2, 5',
+            renderer: focusRenderer, color: signalColor(cell), weight: 1.5,
+            opacity: cell.certain ? 0.6 : 0.3, dashArray: cell.certain ? null : '2, 5',
             interactive: false,
         }));
     }
-    linkLayer.addLayer(L.circleMarker(from, { radius: 7, color: '#2979ff', weight: 3, fillColor: '#ffffff', fillOpacity: 1, interactive: false }));
+    // The squares that reached it, solid, in their signal colour, over the lines.
+    for (const cell of cov.cells) {
+        const color = signalColor(cell);
+        linkLayer.addLayer(L.rectangle(geohashToBounds(cell.c), {
+            renderer: focusRenderer, color, fillColor: color, weight: 1,
+            opacity: 1, fillOpacity: cell.certain ? 0.85 : 0.4, interactive: false,
+        }));
+    }
 }
 
 // Small SNR-against-distance scatter (log distance), one dot per square.
@@ -2223,10 +2273,13 @@ loadData();
 // Auto-refresh every 30 seconds
 setInterval(loadData, 30000);
 
-// Remember the repeater-markers switch between visits.
-if (localStorage.getItem('showRepeaters') === '1') {
+// Repeater markers are on unless this browser turned them off.
+{
     const cb = document.getElementById('toggle-repeaters');
-    if (cb) { cb.checked = true; toggleRepeaterLayer(); }
+    if (cb) {
+        cb.checked = localStorage.getItem('showRepeaters') !== '0';
+        if (cb.checked) toggleRepeaterLayer();
+    }
 }
 
 updateLegendColors();

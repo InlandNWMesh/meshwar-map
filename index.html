@@ -6,7 +6,7 @@
     <title>MeshCore Wardrive Map</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="css/style.css?v=6" />
+    <link rel="stylesheet" href="css/style.css?v=7" />
 </head>
 <body>
     <div id="loading" class="loading">Loading wardrive data...</div>
@@ -85,7 +85,7 @@
                 <label for="toggle-heatmap">Show Heatmap</label>
             </div>
             <div class="toggle-item">
-                <input type="checkbox" id="toggle-repeaters" onchange="toggleRepeaterLayer()">
+                <input type="checkbox" id="toggle-repeaters" checked onchange="toggleRepeaterLayer()">
                 <label for="toggle-repeaters">Show Repeater Markers</label>
             </div>
             <div class="toggle-item">
@@ -270,6 +270,6 @@
     <script src="js/geohash.js?v=2"></script>
     <script src="js/map-config.js"></script>
     <script src="js/repeater_match.js?v=1"></script>
-    <script src="js/app.js?v=13"></script>
+    <script src="js/app.js?v=15"></script>
 </body>
 </html>
