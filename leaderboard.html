@@ -201,6 +201,16 @@
       vertical-align: middle;
     }
 
+    .radio-line {
+      display: block;
+      font-size: 11px;
+      font-weight: 400;
+      color: #8a8a8a;
+      margin-top: 2px;
+    }
+    .radio-line a { color: #4fc3f7; text-decoration: none; }
+    .radio-line a:hover { text-decoration: underline; }
+
     .pts-cell {
       font-size: 15px;
       font-weight: 700;
@@ -337,10 +347,22 @@ function rowHtml(entry) {
   return `
     <tr class="${entry.isMe ? 'me' : ''}">
       <td class="rank-cell ${rc}">${entry.rank}</td>
-      <td class="name-cell">${esc(entry.displayName)}${meBadge}</td>
+      <td class="name-cell">${esc(entry.displayName)}${meBadge}${radiosHtml(entry.radios)}</td>
       <td class="pts-cell">${fmtNum(entry.points)}</td>
       <td class="num">${fmtNum(entry.uniqueCells)}</td>
     </tr>`;
+}
+
+// Radios the driver linked in the app (Upload Settings → Link my radio to my account).
+function radiosHtml(radios) {
+  if (!radios || !radios.length) return '';
+  const parts = radios.map(r => {
+    const label = esc(r.name || r.prefix);
+    return r.url && /^https:\/\//.test(r.url)
+      ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" title="Open this radio in CoreScope">${label} ↗</a>`
+      : `<span title="Radio key ${esc(r.prefix)}">${label}</span>`;
+  });
+  return `<span class="radio-line">📻 ${parts.join(', ')}</span>`;
 }
 
 function render(data) {

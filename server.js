@@ -30,6 +30,7 @@ app.use('/api/admin',         require('./routes/admin'));
 app.use('/api/contributions', require('./routes/contributions'));
 app.use('/api/leaderboard',  require('./routes/leaderboard'));
 app.use('/api/plan',         require('./routes/plan'));
+app.use('/api/radios',       require('./routes/radios'));
 
 // Repeater locations from CoreScope (cached 15 min) for the map's repeater lines.
 app.get('/api/repeaters', async (req, res) => {

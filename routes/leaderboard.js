@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../lib/db');
 const { internalError } = require('../lib/auth');
+const { radiosForUsers } = require('../lib/radios');
 
 const VALID_PERIODS = { all: null, monthly: '30 days', weekly: '7 days' };
 
@@ -70,11 +71,17 @@ router.get('/', async (req, res) => {
       rows = r.rows;
     }
 
+    // Radios their owners linked in the app (INWW-65); a lookup failure only drops them.
+    let radios = new Map();
+    try { radios = await radiosForUsers(db, rows.map(r => parseInt(r.id))); }
+    catch (e) { console.error('leaderboard radios:', e.message); }
+
     const entries = rows.map((row, i) => ({
       rank:        i + 1,
       displayName: row.display_name,
       points:      parseInt(row.points),
       uniqueCells: parseInt(row.unique_cells),
+      radios:      radios.get(parseInt(row.id)) || [],
       isMe:        myUserId !== null && parseInt(row.id) === myUserId,
     }));
 
