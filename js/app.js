@@ -45,6 +45,8 @@ function setBasemap(name) {
     currentBasemap = name;
     localStorage.setItem('basemap', name);
     updateMapTiles();
+    updateLegendColors();
+    if (typeof scheduleRender === 'function' && cachedCoverage) scheduleRender();
     const sel = document.getElementById('basemap-select');
     if (sel) sel.value = name;
 }
@@ -289,16 +291,40 @@ document.addEventListener('click', (e) => {
     showRepeaterInfo(rep.name || 'Unknown', rep.rssi, rep.snr, rep.lastSeen, link.dataset.node);
 });
 
+// Square colours: bright on the dark basemap, MeshMapper-style muted tones on the light
+// ones (topo, OSM), where the bright greens and yellows glare.
+// Order: >=80%, 50-80%, 30-50%, 10-30%, <10%, no ping data.
+const COVERAGE_PALETTES = {
+    bright: ['#00ff00', '#88ff00', '#ffff00', '#ffaa00', '#ff0000', '#cccccc'],
+    muted:  ['#2e8b57', '#7cb342', '#e0b43a', '#f08c3c', '#d0505a', '#9e9e9e'],
+};
+
+function mutedSquares() {
+    return currentBasemap !== 'dark';
+}
+
+function coveragePalette() {
+    return mutedSquares() ? COVERAGE_PALETTES.muted : COVERAGE_PALETTES.bright;
+}
+
 function getCoverageColor(received, lost) {
+    const pal = coveragePalette();
     const total = received + lost;
-    if (total === 0) return '#cccccc';
+    if (total === 0) return pal[5];
 
     const rate = received / total;
-    if (rate >= 0.80) return '#00ff00';
-    if (rate >= 0.50) return '#88ff00';
-    if (rate >= 0.30) return '#ffff00';
-    if (rate >= 0.10) return '#ffaa00';
-    return '#ff0000';
+    if (rate >= 0.80) return pal[0];
+    if (rate >= 0.50) return pal[1];
+    if (rate >= 0.30) return pal[2];
+    if (rate >= 0.10) return pal[3];
+    return pal[4];
+}
+
+function updateLegendColors() {
+    const pal = coveragePalette();
+    document.querySelectorAll('.legend-color[data-q]').forEach(el => {
+        el.style.background = pal[Number(el.dataset.q)];
+    });
 }
 
 function getFreshnessStatus(daysOld) {
@@ -404,7 +430,15 @@ function renderVisibleCoverage() {
         const freshness = getFreshnessStatus(daysOld);
         const color = getCoverageColor(cell.received, cell.lost);
 
-        const rectangle = L.rectangle(bounds, {
+        // Muted: solid tiles with a thin edge, freshness shown by how solid they are.
+        const rectangle = L.rectangle(bounds, mutedSquares() ? {
+            renderer: canvasRenderer,
+            color: color,
+            fillColor: color,
+            weight: 1,
+            opacity: 0.95,
+            fillOpacity: 0.25 + 0.5 * freshness.opacity,   // live 0.75, recent 0.65, older 0.55
+        } : {
             renderer: canvasRenderer,
             color: color,
             fillColor: color,
@@ -2194,3 +2228,5 @@ if (localStorage.getItem('showRepeaters') === '1') {
     const cb = document.getElementById('toggle-repeaters');
     if (cb) { cb.checked = true; toggleRepeaterLayer(); }
 }
+
+updateLegendColors();
