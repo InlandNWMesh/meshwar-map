@@ -11,27 +11,88 @@ const { createRateLimiter } = require('../lib/rateLimit');
 
 const rateLimiter = createRateLimiter(redis, { max: 60, window: 60, keyPrefix: 'mm_rl' });
 
-// Parse "4e(12.25),77(-3.0)" → [{id:'4e', snr:12.25}, {id:'77', snr:-3.0}]
+// MeshMapper's Custom API Endpoint (https://wiki.meshmapper.net/app_third_party_api/)
+// sends batches of mixed ping types. What each one means for a coverage square:
+//   TX     a channel ping: heard_repeats "id(snr),..." = received, "None" = lost.
+//   RX     one echo, id(snr). Either an extra echo of a TX (same place and time, already
+//          counted) or a passive hearing of a repeater, which counts as received.
+//   DISC   a discovery: repeater_id + local_snr/local_rssi = received (two-way),
+//          repeater_id "None" = lost (only sent when "Discovery Drop" is on).
+//   TRACE  a zero-hop trace a repeater answered = received (failures aren't sent).
+//   DEFER  a ping smart pinging held back (no radio data), SCOPES a repeater's scope list:
+//          neither is a coverage measurement, so both are kept in the log but not counted.
+// Unknown types are skipped, never rejected: a 4xx shows the driver an error.
+// SNR/RSSI of 0 on DISC means "couldn't read it"; SNR null means a CARpeater echo.
+
+const COUNTED_TYPES = new Set(['TX', 'RX', 'DISC', 'TRACE']);
+
+function normId(id) {
+  const hex = String(id ?? '').toUpperCase();
+  return /^[0-9A-F]{2,16}$/.test(hex) ? hex : null;   // "None", junk → null
+}
+
+function num(v, { zeroIsUnknown = false } = {}) {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if (!Number.isFinite(n) || (zeroIsUnknown && n === 0)) return null;
+  return n;
+}
+
+// Parse "4E(12.25),77(-3.00),A1(null)" → [{id:'4E', snr:12.25}, {id:'77', snr:-3}, {id:'A1', snr:null}]
 function parseHeardRepeats(str) {
   if (!str || str === 'None') return [];
-  return str.split(',').flatMap(part => {
-    const m = part.trim().match(/^(\w+)\(([^)]+)\)$/);
-    return m ? [{ id: m[1], snr: parseFloat(m[2]) }] : [];
+  return String(str).split(',').flatMap(part => {
+    const m = part.trim().match(/^(\w+)\(([^)]*)\)$/);
+    const id = m && normId(m[1]);
+    return id ? [{ id, snr: num(m[2]) }] : [];
   });
 }
 
-// Translate MeshMapper TX/RX pings → coverage cells (same shape as aggregateSamples output)
+// Translate a MeshMapper batch → coverage cells (same shape as aggregateSamples output),
+// plus per-type counts of what was used and skipped.
 function translatePings(pings) {
   const coverage = {};
+  const counts = {};
+  const counted = new Set();   // "hash|timestamp" already counted (TX and its RX echoes)
   const now = new Date().toISOString();
+  const tally = (type, used) => {
+    const k = COUNTED_TYPES.has(type) || type === 'DEFER' || type === 'SCOPES' ? type : 'other';
+    counts[k] = counts[k] || { used: 0, skipped: 0 };
+    counts[k][used ? 'used' : 'skipped']++;
+  };
 
-  for (const ping of pings) {
-    if (ping.type !== 'TX' && ping.type !== 'RX') continue;
-    if (!ping.lat || !ping.lon || !isWithinArea(ping.lat, ping.lon)) continue;
+  // TX first, so an RX echo of the same ping is recognised whatever the batch order.
+  const ordered = [...(pings || [])].sort((a, b) => (a?.type === 'TX' ? 0 : 1) - (b?.type === 'TX' ? 0 : 1));
 
-    const hash = ngeohash.encode(ping.lat, ping.lon, 7);
-    const ts = ping.timestamp ? new Date(ping.timestamp * 1000).toISOString() : now;
+  for (const ping of ordered) {
+    const type = ping && typeof ping.type === 'string' ? ping.type.toUpperCase() : 'other';
+    if (!COUNTED_TYPES.has(type)) { tally(type, false); continue; }
+    const lat = num(ping.lat), lon = num(ping.lon);
+    if (lat == null || lon == null || (lat === 0 && lon === 0) || !isWithinArea(lat, lon)) { tally(type, false); continue; }
 
+    // What this ping says: heard (with which repeaters) or not.
+    let heard = [];
+    let reached;
+    if (type === 'TX') {
+      heard = parseHeardRepeats(ping.heard_repeats);
+      reached = heard.length > 0;
+    } else if (type === 'RX') {
+      heard = parseHeardRepeats(ping.heard_repeats);
+      if (!heard.length) { tally(type, false); continue; }
+      reached = true;
+    } else {   // DISC, TRACE
+      const id = normId(ping.repeater_id);
+      if (!id) {
+        if (type === 'TRACE') { tally(type, false); continue; }
+        reached = false;   // failed discovery
+      } else {
+        reached = true;
+        const zero = type === 'DISC';
+        heard = [{ id, snr: num(ping.local_snr, { zeroIsUnknown: zero }), rssi: num(ping.local_rssi, { zeroIsUnknown: true }) }];
+      }
+    }
+
+    const hash = ngeohash.encode(lat, lon, 7);
+    const ts = num(ping.timestamp) ? new Date(num(ping.timestamp) * 1000).toISOString() : now;
     if (!coverage[hash]) {
       coverage[hash] = {
         received: 0, lost: 0, samples: 0,
@@ -41,26 +102,28 @@ function translatePings(pings) {
         appVersion: 'meshmapper',
       };
     }
-
     const cell = coverage[hash];
-    const heard = parseHeardRepeats(ping.heard_repeats);
 
-    if (heard.length > 0) {
-      cell.received += 1;
-      for (const r of heard) {
-        if (!cell.repeaters[r.id] || ts > cell.repeaters[r.id].lastSeen) {
-          cell.repeaters[r.id] = { name: r.id, snr: r.snr, rssi: null, lastSeen: ts };
-        }
+    for (const r of heard) {
+      const prev = cell.repeaters[r.id];
+      if (!prev || ts >= prev.lastSeen) {
+        cell.repeaters[r.id] = { name: r.id, snr: r.snr ?? null, rssi: r.rssi ?? null, lastSeen: ts };
       }
-    } else {
-      cell.lost += 1;
     }
 
-    cell.samples += 1;
+    // An RX at the same square and second as a counted ping is that ping's extra echo.
+    const key = `${hash}|${ts}`;
+    const echo = type === 'RX' && counted.has(key);
+    if (!echo) {
+      if (reached) cell.received += 1; else cell.lost += 1;
+      cell.samples += 1;
+      if (type === 'TX' || type === 'RX') counted.add(key);
+    }
     if (ts > cell.lastUpdate) cell.lastUpdate = ts;
+    tally(type, true);
   }
 
-  return coverage;
+  return { coverage, counts };
 }
 
 // POST /api/meshmapper
@@ -90,9 +153,21 @@ router.post('/', rateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'data array required' });
     }
 
-    const newCoverage = translatePings(data);
+    const { coverage: newCoverage, counts } = translatePings(data);
+
+    // Keep the batch (90 days) so what a driver sent can be checked later.
+    try {
+      await db.query(
+        `INSERT INTO meshmapper_uploads (user_id, item_count, type_counts, payload) VALUES ($1, $2, $3, $4)`,
+        [userId, data.length, JSON.stringify(counts), JSON.stringify(data)]
+      );
+      await db.query(`DELETE FROM meshmapper_uploads WHERE received_at < NOW() - INTERVAL '90 days'`);
+    } catch (logErr) {
+      console.error('meshmapper_uploads insert failed:', logErr.message);   // never block the import
+    }
+
     if (Object.keys(newCoverage).length === 0) {
-      return res.json({ success: true, cellsCreated: 0, cellsUpdated: 0 });
+      return res.json({ success: true, cellsCreated: 0, cellsUpdated: 0, counts });
     }
 
     const affectedPrefixes = [...new Set(Object.keys(newCoverage).map(shardPrefix))];
@@ -223,7 +298,7 @@ router.post('/', rateLimiter, async (req, res) => {
       );
     }
 
-    return res.json({ success: true, cellsCreated, cellsUpdated });
+    return res.json({ success: true, cellsCreated, cellsUpdated, counts });
 
   } catch (err) {
     internalError(res, err, 'POST /api/meshmapper');
@@ -231,3 +306,5 @@ router.post('/', rateLimiter, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.translatePings = translatePings;
+module.exports.parseHeardRepeats = parseHeardRepeats;
