@@ -143,6 +143,28 @@ router.get('/users', async (req, res) => {
   }
 });
 
+// ── GET /api/admin/users/:id/tokens ───────────────────────────────────────────
+// A user's contributor token(s), fetched only when an admin clicks the eye on the Users
+// page (so keys never sit in the page or the users list). Each view is logged.
+
+router.get('/users/:id/tokens', async (req, res) => {
+  const caller = requireAuth(req, res, ['admin']);
+  if (!caller) return;
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'invalid user id' });
+  try {
+    const result = await db.query(
+      `SELECT key, active, created_at FROM contributor_tokens
+       WHERE user_id = $1 ORDER BY active DESC, created_at DESC`,
+      [id]
+    );
+    console.log(`admin ${caller.username} viewed the token(s) of user ${id}`);
+    res.set('Cache-Control', 'no-store').json({ tokens: result.rows });
+  } catch (err) {
+    internalError(res, err, 'GET /api/admin/users/:id/tokens');
+  }
+});
+
 // ── POST /api/admin/users ─────────────────────────────────────────────────────
 
 router.post('/users', async (req, res) => {

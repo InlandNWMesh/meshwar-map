@@ -47,6 +47,10 @@
   .field select option { background: #1e1e1e; }
 
   /* ── Buttons ───────────────────────────────────────── */
+  .token-cell { white-space: nowrap; }
+  .token-mask { color: var(--text-muted); letter-spacing: 1px; }
+  .token-key { font-family: monospace; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
+  .token-inactive { text-decoration: line-through; opacity: 0.55; font-weight: 400; }
   .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 6px; border: 1px solid transparent; font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer; transition: all 0.15s; white-space: nowrap; text-decoration: none; }
   .btn-primary { background: var(--accent); color: #000; border-color: var(--accent); width: 100%; justify-content: center; padding: 11px; font-size: 14px; font-weight: 600; margin-top: 6px; }
   .btn-primary:hover { background: var(--accent-hover); }
@@ -438,12 +442,13 @@
               <th>Username</th>
               <th>Role</th>
               <th>Status</th>
+              <th>Token</th>
               <th>Created</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody id="users-tbody">
-            <tr><td colspan="5"><div class="empty-state"><div class="empty-state-icon">&#128100;</div>Loading...</div></td></tr>
+            <tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">&#128100;</div>Loading...</div></td></tr>
           </tbody>
         </table>
       </div>
@@ -827,10 +832,10 @@ async function loadUsers() {
   if (!r) return;
   const session = getSession();
   const tbody = document.getElementById('users-tbody');
-  if (!r.ok) { tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Error loading users</div></td></tr>`; return; }
+  if (!r.ok) { tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">Error loading users</div></td></tr>`; return; }
   const users = r.data.users || [];
   if (!users.length) {
-    tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="empty-state-icon">&#128100;</div>No users.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">&#128100;</div>No users.</div></td></tr>`;
     return;
   }
   tbody.innerHTML = users.map(u => {
@@ -846,6 +851,10 @@ async function loadUsers() {
             : `<select onchange="changeUserRole(${u.id}, this.value)" style="font-size:12px;padding:3px 6px;">${roleOptions}</select>`}
         </td>
         <td><span class="badge ${u.enabled ? 'badge-enabled' : 'badge-disabled'}">${u.enabled ? 'Active' : 'Disabled'}</span></td>
+        <td class="token-cell" id="token-cell-${u.id}">
+          <span class="token-mask">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span>
+          <button class="btn-icon" onclick="toggleUserToken(${u.id})" title="Show token" aria-label="Show token">&#128065;</button>
+        </td>
         <td style="color:var(--text-muted);font-size:12px;">${fmtDate(u.created_at)}</td>
         <td>
           <div class="td-actions">
@@ -863,6 +872,36 @@ async function loadUsers() {
         </td>
       </tr>`;
   }).join('');
+}
+
+// Eye button on the Users page: fetch and show a user's token(s) on demand; click again to hide.
+const shownTokens = new Set();
+async function toggleUserToken(id) {
+  const cell = document.getElementById(`token-cell-${id}`);
+  if (!cell) return;
+  const eye = (title) => `<button class="btn-icon" onclick="toggleUserToken(${id})" title="${title}" aria-label="${title}">&#128065;</button>`;
+  if (shownTokens.has(id)) {
+    shownTokens.delete(id);
+    cell.innerHTML = `<span class="token-mask">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span> ${eye('Show token')}`;
+    return;
+  }
+  const r = await api('GET', `/api/admin/users/${id}/tokens`);
+  if (!r) return;
+  if (!r.ok) { cell.innerHTML = `<span style="color:var(--danger,#f44336);font-size:12px;">Couldn't load</span> ${eye('Try again')}`; return; }
+  shownTokens.add(id);
+  const tokens = r.data.tokens || [];
+  const list = tokens.length
+    ? tokens.map(t => `<span class="token-key${t.active ? '' : ' token-inactive'}" title="${t.active ? 'Active' : 'Revoked'} · issued ${escHtml(fmtDate(t.created_at))}">${escHtml(t.key)}</span>`
+        + (t.active ? ` <button class="btn-icon" onclick="copyToken('${escHtml(t.key)}', this)" title="Copy" aria-label="Copy token">&#128203;</button>` : '')).join('<br>')
+    : '<span style="color:var(--text-muted);font-size:12px;">No token</span>';
+  cell.innerHTML = `${list} ${eye('Hide token')}`;
+}
+
+async function copyToken(key, btn) {
+  try {
+    await navigator.clipboard.writeText(key);
+    const old = btn.innerHTML; btn.innerHTML = '&#10003;'; setTimeout(() => { btn.innerHTML = old; }, 1200);
+  } catch { /* clipboard blocked (http): the key is on screen to copy by hand */ }
 }
 
 function toggleUserForm() {
