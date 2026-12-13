@@ -95,5 +95,8 @@ unpaved roads allowed (and says so in `notice`).
 - **Drivable squares:** `scripts/build_drivable_squares.py <region.osm.pbf>
   data/population-geohash7.json data/drivable-geohash.json` (run in the
   `scripts/routing/Dockerfile.osm` image). Re-run when roads change a lot; commit the file.
+- **On vps004** (root crontab): `scripts/routing/refresh-osm.sh` monthly (1st, 04:00 UTC) and
+  `scripts/routing/check-routing.py` daily (06:00 UTC), which reports to the NOC as check
+  `wardrive-routing` (engine answering, road data under 45 days old).
 - **Address search:** Nominatim (`NOMINATIM_URL`), at most 1 request a second, identifying
   user agent, as its usage policy requires.

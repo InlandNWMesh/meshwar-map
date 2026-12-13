@@ -21,7 +21,7 @@ docker run --rm --network host -u "$(id -u):$(id -g)" -v "$ROOT/routing/osm:/w" 
   rm -f merged.osm.pbf"
 mv routing/osm/region.osm.pbf routing/valhalla/region.osm.pbf
 # The engine runs as ROUTING_UID (docker-compose.routing.yml) and writes its tiles here.
-[ "$(id -u)" = 0 ] && chown -R "${ROUTING_UID:-1000}:${ROUTING_GID:-1000}" routing/valhalla
+[ "$(id -u)" = 0 ] && chown -R "${ROUTING_UID:-59999}:${ROUTING_GID:-59999}" routing/valhalla
 echo "road data: $(du -h routing/valhalla/region.osm.pbf | cut -f1), $(date -I)"
 
 # Restart the engine so it rebuilds (only if it is already running; deploy.sh starts it first time).

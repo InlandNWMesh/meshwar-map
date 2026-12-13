@@ -11,7 +11,9 @@ services:
     # Pinned build of ghcr.io/valhalla/valhalla-scripted:latest from 2026-12-12 (Valhalla 3.9.3)
     image: ghcr.io/valhalla/valhalla-scripted@sha256:de94848c387b2b12fd19b5d09018452c832bd843e385133a8e7e680ae00d3a09
     restart: unless-stopped
-    user: "${ROUTING_UID:-1000}:${ROUTING_GID:-1000}"
+    # The image's own unprivileged user (on vps004, uid 1000 is the kvm account).
+    # The image's own unprivileged user (on vps004, uid 1000 is the kvm account).
+    user: "${ROUTING_UID:-59999}:${ROUTING_GID:-59999}"
     volumes:
       - ./routing/valhalla:/custom_files
     environment:
