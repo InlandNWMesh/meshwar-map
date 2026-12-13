@@ -27,3 +27,9 @@ services:
       # Rebuild the road tiles when region.osm.pbf changes (the monthly refresh).
       use_tiles_ignore_pbf: "False"
     mem_limit: 2g
+    # Production's local compose edit puts the app on "internal" (behind Traefik); a plain
+    # setup uses "default". Joining both reaches the app either way.
+    networks: [default, internal]
+
+networks:
+  internal: {}
