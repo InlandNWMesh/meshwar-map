@@ -1,0 +1,25 @@
+# Coverage-guided routing (INWW-69/71): the Valhalla routing engine for /api/plan.
+# Opt-in: deploy.sh adds this file only when routing/valhalla/region.osm.pbf exists, which
+# scripts/routing/refresh-osm.sh creates (first setup and monthly road-data refresh).
+# Internal only: no published port; the app reaches it on the compose network.
+services:
+  app:
+    environment:
+      VALHALLA_URL: http://valhalla:8002
+
+  valhalla:
+    # Pinned build of ghcr.io/valhalla/valhalla-scripted:latest from 2026-12-12 (Valhalla 3.9.3)
+    image: ghcr.io/valhalla/valhalla-scripted@sha256:de94848c387b2b12fd19b5d09018452c832bd843e385133a8e7e680ae00d3a09
+    restart: unless-stopped
+    user: "${ROUTING_UID:-1000}:${ROUTING_GID:-1000}"
+    volumes:
+      - ./routing/valhalla:/custom_files
+    environment:
+      serve_tiles: "True"
+      build_elevation: "False"
+      build_admins: "True"
+      build_time_zones: "True"
+      server_threads: "2"
+      # Rebuild the road tiles when region.osm.pbf changes (the monthly refresh).
+      use_tiles_ignore_pbf: "False"
+    mem_limit: 2g

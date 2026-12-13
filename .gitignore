@@ -6,3 +6,6 @@ node_modules/
 *.log
 .DS_Store
 backups/
+
+# Routing engine road data and tiles (scripts/routing/refresh-osm.sh)
+/routing/

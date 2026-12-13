@@ -1,0 +1,4 @@
+# osmium for clipping the road data, pyosmium for scripts/build_drivable_squares.py
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends osmium-tool python3-pyosmium ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*

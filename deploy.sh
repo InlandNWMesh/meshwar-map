@@ -100,8 +100,16 @@ source /etc/environment
 # packages are missing, so a bad image can't replace the running one.
 BUILD_FILES=(-f "$COMPOSE_FILE")
 [ -f "$SCRIPT_DIR/docker-compose.buildnet.yml" ] && BUILD_FILES+=(-f "$SCRIPT_DIR/docker-compose.buildnet.yml")
+# Routing engine (INWW-71): only once scripts/routing/refresh-osm.sh has fetched the road data.
+UP_FILES=(-f "$COMPOSE_FILE")
+UP_SERVICES=(app)
+if [ -f "$SCRIPT_DIR/routing/valhalla/region.osm.pbf" ]; then
+  UP_FILES+=(-f "$SCRIPT_DIR/docker-compose.routing.yml")
+  UP_SERVICES+=(valhalla)
+  echo "  Routing engine: enabled"
+fi
 docker compose "${BUILD_FILES[@]}" build app
-docker compose -f "$COMPOSE_FILE" up -d app
+docker compose "${UP_FILES[@]}" up -d "${UP_SERVICES[@]}"
 
 # ── 6. Confirm startup ────────────────────────────────────────────────────────
 
@@ -131,7 +139,7 @@ if [ "${SKIP_VERIFY:-0}" != "1" ]; then
   echo "  (000 = unreachable — check Traefik; 5xx = app up but erroring)"
 fi
 
-ROLLBACK_CMD="git -C $SCRIPT_DIR reset --hard $ROLLBACK_TO && docker compose ${BUILD_FILES[*]} build app && docker compose -f $COMPOSE_FILE up -d app"
+ROLLBACK_CMD="git -C $SCRIPT_DIR reset --hard $ROLLBACK_TO && docker compose ${BUILD_FILES[*]} build app && docker compose ${UP_FILES[*]} up -d app"
 if [ "$FAILED" = "1" ]; then
   echo ""
   echo "✗ Deploy FAILED verification. The site may be down."
