@@ -866,6 +866,7 @@ body.light-theme .timelapse-btn:hover {
 .cd-rep-meta { color: #999; font-size: 11px; margin-top: 2px; }
 .cd-empty { color: #999; font-size: 13px; padding: 4px 0; }
 .cd-note { color: #888; font-size: 11px; margin-top: 8px; }
+.cd-switch { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 10px; cursor: pointer; }
 .cd-foot { color: #777; font-size: 11px; margin-top: 16px; line-height: 1.5; font-family: monospace; }
 
 body.light-theme .cell-details { background: rgba(255, 255, 255, 0.97); color: #222; }

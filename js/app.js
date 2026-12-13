@@ -329,6 +329,37 @@ function updateLegendColors() {
     document.querySelectorAll('.legend-color[data-q]').forEach(el => {
         el.style.background = pal[Number(el.dataset.q)];
     });
+    // Freshness swatches: one signal colour, drawn the way renderVisibleCoverage draws age
+    // in the current style (muted: how solid the fill is; bright: edge strength and dashes).
+    const base = pal[1];
+    const onWhite = (hex, a) => {
+        const n = parseInt(hex.slice(1), 16), mix = (c) => Math.round(c * a + 255 * (1 - a));
+        return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
+    };
+    const rgba = (hex, a) => {
+        const n = parseInt(hex.slice(1), 16);
+        return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+    };
+    document.querySelectorAll('.legend-color[data-fresh]').forEach(el => {
+        const st = squareStyle(base, getFreshnessStatus([0, 10, 60][Number(el.dataset.fresh)]));
+        el.style.opacity = '';
+        // Light maps: blend with white, as the square looks on the map (the panel is dark).
+        el.style.background = mutedSquares() ? onWhite(base, st.fillOpacity) : rgba(base, st.fillOpacity);
+        el.style.border = `${st.weight === 1 ? 1 : 2}px ${st.dashArray ? 'dashed' : 'solid'} ${rgba(base, st.opacity)}`;
+    });
+}
+
+// How a coverage square is drawn: colour = signal, age = how solid it is.
+// Muted (light maps): solid tiles, fill 0.8 live / 0.6 recent / 0.35 older, older dashed.
+// Bright (dark map): outlined, edge strength and dashes from freshness.
+function squareStyle(color, freshness) {
+    if (mutedSquares()) {
+        const fill = { 1.0: 0.8, 0.8: 0.6 }[freshness.opacity] ?? 0.35;
+        return { color, fillColor: color, weight: 1, opacity: 0.95, fillOpacity: fill,
+                 dashArray: freshness.dashArray ? '3, 3' : null };
+    }
+    return { color, fillColor: color, weight: 2, opacity: freshness.opacity,
+             fillOpacity: freshness.opacity * 0.3, dashArray: freshness.dashArray };
 }
 
 function getFreshnessStatus(daysOld) {
@@ -434,23 +465,7 @@ function renderVisibleCoverage() {
         const freshness = getFreshnessStatus(daysOld);
         const color = getCoverageColor(cell.received, cell.lost);
 
-        // Muted: solid tiles with a thin edge, freshness shown by how solid they are.
-        const rectangle = L.rectangle(bounds, mutedSquares() ? {
-            renderer: canvasRenderer,
-            color: color,
-            fillColor: color,
-            weight: 1,
-            opacity: 0.95,
-            fillOpacity: 0.25 + 0.5 * freshness.opacity,   // live 0.75, recent 0.65, older 0.55
-        } : {
-            renderer: canvasRenderer,
-            color: color,
-            fillColor: color,
-            weight: 2,
-            opacity: freshness.opacity,
-            fillOpacity: freshness.opacity * 0.3,
-            dashArray: freshness.dashArray
-        });
+        const rectangle = L.rectangle(bounds, { renderer: canvasRenderer, ...squareStyle(color, freshness) });
 
         // Details open in the side panel (bottom sheet on phones), not a popup over
         // the middle of the map.
@@ -1143,7 +1158,8 @@ async function loadRepeaterCoverage(r) {
 function fitRepeaterCoverage(r, cells) {
     if (!cells.length) return;
     const pts = [[r.la, r.lo], ...cells.filter(c => c.certain).map(c => [c.lat, c.lon])];
-    if (pts.length < 2) pts.push(...cells.map(c => [c.lat, c.lon]));
+    if (pts.length < 2 && showGuesses) pts.push(...cells.map(c => [c.lat, c.lon]));
+    if (pts.length < 2) return;
     const bounds = L.latLngBounds(pts);
     const phone = window.matchMedia('(max-width: 768px)').matches;
     const size = map.getSize();
@@ -1175,12 +1191,27 @@ function setRepeaterFocus(r) {
     }
 }
 
+// Squares that only recorded a short ID other repeaters share are guesses (the nearest
+// repeater with that ID). Hidden by default: a 1-byte ID like "FE" can tie a repeater to
+// squares far from it (Roger, 2026-12-13). The panel has a switch to show them.
+let showGuesses = localStorage.getItem('showGuesses') === '1';
+function visibleCoverageCells(cov) {
+    return showGuesses ? cov.cells : cov.cells.filter(c => c.certain);
+}
+function toggleGuesses(on) {
+    showGuesses = !!on;
+    localStorage.setItem('showGuesses', showGuesses ? '1' : '0');
+    drawRepeaterCoverageLinks();
+    renderRepeaterDetails();
+}
+
 function drawRepeaterCoverageLinks() {
     clearRepeaterLinks();
     const r = detailsRepeater, cov = detailsRepeaterCoverage;
     if (!r || !cov || !cov.cells) return;
     const from = [r.la, r.lo];
-    for (const cell of cov.cells) {
+    const cells = visibleCoverageCells(cov);
+    for (const cell of cells) {
         linkLayer.addLayer(L.polyline([from, [cell.lat, cell.lon]], {
             renderer: focusRenderer, color: signalColor(cell), weight: 1.5,
             opacity: cell.certain ? 0.6 : 0.3, dashArray: cell.certain ? null : '2, 5',
@@ -1188,7 +1219,7 @@ function drawRepeaterCoverageLinks() {
         }));
     }
     // The squares that reached it, solid, in their signal colour, over the lines.
-    for (const cell of cov.cells) {
+    for (const cell of cells) {
         const color = signalColor(cell);
         linkLayer.addLayer(L.rectangle(geohashToBounds(cell.c), {
             renderer: focusRenderer, color, fillColor: color, weight: 1,
@@ -1247,24 +1278,34 @@ function renderRepeaterDetails() {
     else if (cov.error) coverage = '<div class="cd-empty">Couldn\'t load wardrive data for this repeater.</div>';
     else if (!cov.cells.length) coverage = '<div class="cd-empty">No wardrive ping has reached this repeater yet.</div>';
     else {
-        const cells = cov.cells;
-        const best = (key) => { const v = cells.map(c => c[key]).filter(v => v != null && v > -999); return v.length ? Math.max(...v) : null; };
-        const bestSnr = best('snr'), bestRssi = best('rssi');
-        const certainCells = cells.filter(c => c.certain);
-        const maxKm = Math.max(...(certainCells.length ? certainCells : cells).map(c => c.km));
-        const last = cells.reduce((a, c) => ((Date.parse(c.t) || 0) > (Date.parse(a) || 0) ? c.t : a), null);
-        const guesses = cells.length - certainCells.length;
-        coverage = `
+        const certainCells = cov.cells.filter(c => c.certain);
+        const guesses = cov.cells.length - certainCells.length;
+        const cells = visibleCoverageCells(cov);
+        const guessSwitch = guesses ? `
+            <label class="cd-switch"><input type="checkbox" ${showGuesses ? 'checked' : ''} onchange="toggleGuesses(this.checked)">
+                Show ${guesses.toLocaleString()} guessed square${guesses > 1 ? 's' : ''}</label>
+            <div class="cd-note">Guessed squares only recorded a short ID that other repeaters share; this is the nearest repeater with it, so they may really belong to another one.${showGuesses ? ' Shown faint and dotted, and left out of max range.' : ''}</div>` : '';
+        if (!cells.length) {
+            coverage = `<div class="cd-empty">No square is certain to have reached this repeater.</div>${guessSwitch}`;
+        } else {
+            const best = (key) => { const v = cells.map(c => c[key]).filter(v => v != null && v > -999); return v.length ? Math.max(...v) : null; };
+            const bestSnr = best('snr'), bestRssi = best('rssi');
+            const rangeCells = certainCells.length ? certainCells : cells;
+            const maxKm = Math.max(...rangeCells.map(c => c.km));
+            const last = cells.reduce((a, c) => ((Date.parse(c.t) || 0) > (Date.parse(a) || 0) ? c.t : a), null);
+            coverage = `
             <div class="cd-tiles">
                 ${tile(cells.length.toLocaleString(), 'Squares')}
                 ${tile(maxKm.toFixed(1) + ' km', 'Max range', '#2979ff')}
                 ${tile(escapeHtml(timeAgo(last)), 'Last heard')}
                 ${tile(bestSnr == null ? '–' : bestSnr + ' dB', 'Best SNR', bestSnr == null ? null : signalColor({ snr: bestSnr }))}
                 ${tile(bestRssi == null ? '–' : bestRssi + ' dBm', 'Best RSSI', bestRssi == null ? null : signalColor({ rssi: bestRssi }))}
-                ${tile(guesses ? certainCells.length.toLocaleString() : 'all', 'Certain')}
+                ${tile(guesses ? (showGuesses ? `${guesses.toLocaleString()} shown` : `${guesses.toLocaleString()} hidden`) : 'none', 'Guesses')}
             </div>
             ${signalDistancePlot(cells)}
-            <div class="cd-note">Lines go to every square where a wardrive ping reached it.${guesses ? ` ${guesses} square${guesses > 1 ? 's' : ''} only recorded a short ID that other repeaters share (this is the nearest one with it): those are faint and dotted, and left out of max range.` : ''}${cov.truncated ? ' Only the first 5,000 squares are shown.' : ''}</div>`;
+            <div class="cd-note">Lines go to every square where a wardrive ping reached it.${cov.truncated ? ' Only the first 5,000 squares are shown.' : ''}</div>
+            ${guessSwitch}`;
+        }
     }
 
     const scope = scopeSource && r.p ? `${scopeSource}/#/nodes/${encodeURIComponent(r.p)}` : null;

@@ -6,7 +6,7 @@
     <title>MeshCore Wardrive Map</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="css/style.css?v=9" />
+    <link rel="stylesheet" href="css/style.css?v=10" />
 </head>
 <body>
     <div id="loading" class="loading">Loading wardrive data...</div>
@@ -98,7 +98,7 @@
             <div id="population-summary" class="toggle-note"></div>
             <div class="toggle-item">
                 <input type="checkbox" id="toggle-signal-only" onchange="toggleSignalOnly()">
-                <label for="toggle-signal-only">Signal only (hide no-ping cells)</label>
+                <label for="toggle-signal-only">Signal only (hide squares with no replies)</label>
             </div>
             <div class="toggle-note" data-note-for="toggle-signal-only" hidden>Hides squares where no ping ever got a reply, so only places with signal remain.</div>
             <div class="toggle-item">
@@ -198,17 +198,17 @@
                 <span>No Ping Data</span>
             </div>
 
-            <div class="legend-title" style="margin-top: 10px;">Data Freshness</div>
+            <div class="legend-title" style="margin-top: 10px;" title="Colour is always signal; age shows as how solid the square is">Data Freshness</div>
             <div class="legend-item">
-                <div class="legend-color" style="background: #00ff00; opacity: 1.0; border: 2px solid #00ff00;"></div>
+                <div class="legend-color" data-fresh="0"></div>
                 <span>Live (&lt;7 days)</span>
             </div>
             <div class="legend-item">
-                <div class="legend-color" style="background: #ffff00; opacity: 0.8; border: 2px solid #ffff00;"></div>
+                <div class="legend-color" data-fresh="1"></div>
                 <span>Recent (7-30 days)</span>
             </div>
             <div class="legend-item">
-                <div class="legend-color" style="background: #888; opacity: 0.6; border: 2px dashed #888;"></div>
+                <div class="legend-color" data-fresh="2"></div>
                 <span>Last Known (&gt;30 days)</span>
             </div>
         </div>
@@ -275,6 +275,6 @@
     <script src="js/geohash.js?v=2"></script>
     <script src="js/map-config.js"></script>
     <script src="js/repeater_match.js?v=1"></script>
-    <script src="js/app.js?v=21"></script>
+    <script src="js/app.js?v=22"></script>
 </body>
 </html>
