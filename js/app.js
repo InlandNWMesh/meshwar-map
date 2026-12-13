@@ -157,6 +157,7 @@ loadDisplayGeofence();
 const canvasRenderer = L.canvas({ padding: 0.5 });
 // Repeater focus view: its lines and squares draw above the (faded) coverage.
 map.createPane('focusPane').style.zIndex = 450;
+map.getPane('focusPane').style.pointerEvents = 'none';   // never steal clicks from squares
 const focusRenderer = L.canvas({ padding: 0.5, pane: 'focusPane' });
 const coverageLayer = L.layerGroup().addTo(map);
 // Repeaters from CoreScope, grouped into count bubbles when zoomed out.
@@ -454,6 +455,7 @@ function renderVisibleCoverage() {
         // Details open in the side panel (bottom sheet on phones), not a popup over
         // the middle of the map.
         rectangle.on('click', (e) => {
+            if (measureActive) return;   // let the click through to the measuring tool
             L.DomEvent.stopPropagation(e);
             openCellDetails(hash, cell);
         });
@@ -940,7 +942,7 @@ function drawDetailsLinks() {
 
 // Lines from the square to each repeater's real location (CoreScope), labelled with its
 // short ID. Dashed when the ID is short and shared, and the nearest repeater was taken.
-function drawScopeLinks(hash, cell) {
+function drawScopeLinks(hash, cell, forPanel = true) {
     const c = Geohash.center(hash);
     const from = [c.lat, c.lon];
     const ids = Object.keys(cell.repeaters).map(id => id.toUpperCase());
@@ -949,20 +951,18 @@ function drawScopeLinks(hash, cell) {
         // shorter hash: don't guess a different "BA" for it.
         const up = nodeId.toUpperCase();
         const longer = ids.find(o => o.length > up.length && o.startsWith(up));
-        if (longer) { detailsMatches[nodeId] = { sameAs: longer }; return; }
+        if (longer) { if (forPanel) detailsMatches[nodeId] = { sameAs: longer }; return; }
         const m = RepeaterMatch.match(scopeRepeaterIndex, nodeId, { lat: c.lat, lon: c.lon });
         if (!m) return;
-        detailsMatches[nodeId] = m;
+        if (forPanel) detailsMatches[nodeId] = m;
         const to = [m.repeater.la, m.repeater.lo];
         const color = signalColor(rep);
-        const line = L.polyline([from, to], {
-            color, weight: 3, opacity: 0.9, dashArray: m.certain ? null : '6, 6',
-        });
-        const name = m.repeater.n || rep.name || '';
-        line.bindTooltip(`<code>${escapeHtml(shortRepeaterId(nodeId))}</code> ${escapeHtml(name)}<br>${m.km.toFixed(1)} km${signalText(rep) ? ' · ' + escapeHtml(signalText(rep)) : ''}`,
-            { sticky: true, className: 'link-tooltip' });
-        linkLayer.addLayer(line);
-        const dot = L.circleMarker(to, { radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 });
+        // Not clickable: the lines start on the square, and must not catch its click
+        // (the panel lists each repeater's name, distance and signal).
+        linkLayer.addLayer(L.polyline([from, to], {
+            renderer: focusRenderer, color, weight: 3, opacity: 0.9, dashArray: m.certain ? null : '6, 6', interactive: false,
+        }));
+        const dot = L.circleMarker(to, { renderer: focusRenderer, radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1, interactive: false });
         if (!showRepeaters) {   // the repeater markers already carry the ID
             dot.bindTooltip(escapeHtml(shortRepeaterId(nodeId)), { permanent: true, direction: 'top', offset: [0, -6], className: 'rep-label' });
         }
@@ -1301,6 +1301,7 @@ function showRepeaterLinks(hash, cell) {
     clearRepeaterLinks();
 
     if (!cell.repeaters || !Object.keys(cell.repeaters).length) return;
+    if (scopeRepeaterIndex) { drawScopeLinks(hash, cell, false); return; }
 
     const posIndex = buildRepeaterPositionIndex();
     const cellCenter = Geohash.center(hash);
@@ -1313,29 +1314,25 @@ function showRepeaterLinks(hash, cell) {
         const color = rssiToLinkColor(rep.rssi);
         const to = [pos.lat, pos.lon];
 
-        const line = L.polyline([from, to], {
+        // Not clickable: the lines start on the square, and must not catch its click.
+        linkLayer.addLayer(L.polyline([from, to], {
+            renderer: focusRenderer,
             color,
             weight: 2,
             opacity: 0.85,
             dashArray: '6, 4',
-        });
-
-        const rssiText = rep.rssi != null ? `${rep.rssi} dBm` : 'N/A';
-        const snrText  = rep.snr  != null ? `${rep.snr} dB`   : 'N/A';
-        line.bindTooltip(`<code>${escapeHtml(shortRepeaterId(nodeId))}</code> ${escapeHtml(rep.name || '')}<br>${rssiText} / ${snrText}`, {
-            sticky: true,
-            className: 'link-tooltip',
-        });
-
-        linkLayer.addLayer(line);
+            interactive: false,
+        }));
 
         // Dot at the repeater end
         linkLayer.addLayer(L.circleMarker(to, {
+            renderer: focusRenderer,
             radius: 5,
             color,
             fillColor: color,
             fillOpacity: 0.9,
             weight: 1,
+            interactive: false,
         }));
     });
 
@@ -1882,7 +1879,9 @@ map.on('click', function(e) {
     if (measurePoints.length < 2) {
         measurePoints.push(e.latlng);
 
+        // Drawn on the click-through layer, so squares stay clickable afterwards.
         const marker = L.circleMarker(e.latlng, {
+            renderer: focusRenderer, interactive: false,
             radius: 6, fillColor: '#00e676', color: '#fff',
             weight: 2, opacity: 1, fillOpacity: 1
         });
@@ -1894,6 +1893,7 @@ map.on('click', function(e) {
 
         if (measurePoints.length === 2) {
             measureLine = L.polyline(measurePoints, {
+                renderer: focusRenderer, interactive: false,
                 color: '#00e676', weight: 3, opacity: 0.8, dashArray: '10, 5'
             });
             measureLayer.addLayer(measureLine);

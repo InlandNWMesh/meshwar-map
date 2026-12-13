@@ -976,3 +976,6 @@ body.light-theme .signal-plot .sp-lab { fill: #666; }
     box-shadow: 0 0 0 4px rgba(41, 121, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
     cursor: default;
 }
+
+/* The repeater focus layer is drawing only: clicks go through to the squares */
+.leaflet-focus-pane, .leaflet-focus-pane canvas { pointer-events: none !important; }
