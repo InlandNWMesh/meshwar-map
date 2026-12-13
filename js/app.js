@@ -476,7 +476,7 @@ function renderVisibleCoverage() {
     // Survey-priority overlay: population MINUS what we have already driven.
     // Recomputed here so it tracks both zoom (precision) and new uploads.
     if (showPopulation && populationCells) {
-        renderPopulationOverlay(new Set(Object.keys(aggregated)), targetPrecision, mapBounds);
+        renderPopulationOverlay(aggregated, targetPrecision, mapBounds);
     }
 }
 
@@ -616,7 +616,11 @@ function colorForScore(score, breaks) {
     return POP_COLORS[0];
 }
 
-function renderPopulationOverlay(coveredHashes, precision, mapBounds) {
+// The map keeps a square's coverage for a year (EXPIRY_DAYS), but for planning drives a
+// square last driven more than this long ago is due again.
+const RESURVEY_DAYS = 90;
+
+function renderPopulationOverlay(coverage, precision, mapBounds) {
     populationLayer.clearLayers();
     if (!showPopulation || !populationCells) return;
 
@@ -627,21 +631,33 @@ function renderPopulationOverlay(coveredHashes, precision, mapBounds) {
     // census is the likeliest to be missing from the mesh entirely.
     const candidates = [];
     for (const [hash, v] of Object.entries(agg)) {
-        if (coveredHashes.has(hash)) continue;   // already driven — not a target
+        const covered = coverage[hash];
+        const lastDriven = covered ? ageInDays(covered.lastUpdate) : null;
+        if (covered && lastDriven <= RESURVEY_DAYS) continue;   // driven recently: not a target
         const [pop, growth, vintage] = v;
         if (pop < 10) continue;                  // genuinely empty
         const bounds = geohashToBounds(hash);
         if (!mapBounds.intersects(L.latLngBounds(bounds))) continue;
         candidates.push({ hash, pop, growth, bounds, vintage: vintage || 2025,
-                          score: pop + Math.max(0, growth) * 2 });
+                          score: pop + Math.max(0, growth) * 2,
+                          stale: !!covered, lastDriven, lastDate: covered ? covered.lastUpdate : null });
     }
 
     // Pass 2: rank against the visible distribution, then draw.
     const breaks = populationBreaks(candidates.map(c => c.score));
-    let unsurveyedPop = 0;
+    // One ranking for both kinds, so the colour is always "how many people"; the style
+    // says which kind: never driven is filled, due for a resurvey is a dashed outline.
+    let unsurveyedPop = 0, stalePop = 0, staleCount = 0;
     for (const c of candidates) {
         const color = colorForScore(c.score, breaks);
-        const rect = L.rectangle(c.bounds, {
+        // Resurvey squares sit on top of their (old) coverage colour, so their outline is
+        // drawn two steps darker and thicker to stay readable.
+        const darker = POP_COLORS[Math.min(POP_COLORS.length - 1, POP_COLORS.indexOf(color) + 2)];
+        const rect = L.rectangle(c.bounds, c.stale ? {
+            renderer: canvasRenderer,
+            color: darker, fillColor: color,
+            weight: 3, opacity: 1, fillOpacity: 0.15, dashArray: '6, 4'
+        } : {
             renderer: canvasRenderer,
             color: color, fillColor: color,
             weight: 1, opacity: 0.55, fillOpacity: 0.35
@@ -659,18 +675,23 @@ function renderPopulationOverlay(coveredHashes, precision, mapBounds) {
             : '';
         rect.bindTooltip(
             `<strong>${Math.round(c.pop).toLocaleString()}</strong> residents`
-            + `${grew}${stale}<br><em>no wardrive samples here</em>`,
+            + `${grew}${stale}<br><em>${c.stale
+                ? `last driven ${escapeHtml(new Date(c.lastDate).toLocaleDateString())} (${c.lastDriven} days ago): due for a resurvey`
+                : 'no wardrive samples here'}</em>`,
             { sticky: true }
         );
         populationLayer.addLayer(rect);
-        unsurveyedPop += c.pop;
+        if (c.stale) { stalePop += c.pop; staleCount++; }
+        else unsurveyedPop += c.pop;
     }
+    const neverCount = candidates.length - staleCount;
 
     const el = document.getElementById('population-summary');
     if (el) {
-        el.textContent = candidates.length
-            ? `${Math.round(unsurveyedPop).toLocaleString()} residents in ${candidates.length.toLocaleString()} unsurveyed cells`
-            : 'No unsurveyed population in view';
+        const parts = [];
+        if (neverCount) parts.push(`${Math.round(unsurveyedPop).toLocaleString()} residents in ${neverCount.toLocaleString()} never-surveyed cells`);
+        if (staleCount) parts.push(`${Math.round(stalePop).toLocaleString()} in ${staleCount.toLocaleString()} cells due for a resurvey (not driven in ${RESURVEY_DAYS} days, dashed)`);
+        el.textContent = parts.length ? parts.join(' · ') : 'No unsurveyed population in view';
     }
 }
 
