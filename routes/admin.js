@@ -472,7 +472,11 @@ router.get('/repeater-locations/:ref/cells', async (req, res) => {
   }
 });
 
-// Body: { status: 'approved', lat, lon, note? } | { status: 'dismissed', note? } | { status: null } (undo).
+// Body: { status: 'approved', lat, lon, privacyKm, note? }: lat/lon is the spot the admin
+// chose privacyKm from the estimate (the page offers one; 0 = exact)
+//   | { status: 'dismissed', note? }   leave the owner's position as it is
+//   | { status: 'mobile', note? }      mobile repeater: never save a position for it
+//   | { status: null }                 undo
 router.put('/repeater-locations/:ref', async (req, res) => {
   const who = requireAuth(req, res, ['admin']);
   if (!who) return;
@@ -487,11 +491,18 @@ router.put('/repeater-locations/:ref', async (req, res) => {
       console.log(`repeater location review for ${ref} undone by ${who.username}`);
       return res.json({ ok: true, review: null });
     }
-    if (b.status !== 'approved' && b.status !== 'dismissed') {
-      return res.status(400).json({ error: "status must be 'approved', 'dismissed' or null" });
+    if (!['approved', 'dismissed', 'mobile'].includes(b.status)) {
+      return res.status(400).json({ error: "status must be 'approved', 'dismissed', 'mobile' or null" });
     }
-    let lat = null, lon = null;
+    if (b.status !== 'approved' && (b.lat != null || b.lon != null)) {
+      return res.status(400).json({ error: `no position is saved for '${b.status}'` });
+    }
+    let lat = null, lon = null, privacyKm = null;
     if (b.status === 'approved') {
+      privacyKm = Number(b.privacyKm ?? 0);
+      if (!Number.isFinite(privacyKm) || privacyKm < 0 || privacyKm > 20) {
+        return res.status(400).json({ error: 'privacyKm must be 0 to 20' });
+      }
       lat = Number(b.lat); lon = Number(b.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
         return res.status(400).json({ error: 'an approval needs lat and lon' });
@@ -499,17 +510,17 @@ router.put('/repeater-locations/:ref', async (req, res) => {
       lat = Math.round(lat * 1e5) / 1e5; lon = Math.round(lon * 1e5) / 1e5;
     }
     const r = await db.query(
-      `INSERT INTO repeater_location_reviews (ref, status, lat, lon, note, reviewed_by, reviewed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO repeater_location_reviews (ref, status, lat, lon, privacy_km, note, reviewed_by, reviewed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
        ON CONFLICT (ref) DO UPDATE SET status = EXCLUDED.status, lat = EXCLUDED.lat, lon = EXCLUDED.lon,
-         note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = NOW()
+         privacy_km = EXCLUDED.privacy_km, note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = NOW()
        RETURNING status, note, reviewed_by, reviewed_at`,
-      [ref, b.status, lat, lon, note, who.username]);
+      [ref, b.status, lat, lon, privacyKm, note, who.username]);
     // No coordinates in the log: it's read more widely than this table.
     console.log(`repeater location ${ref} ${b.status} by ${who.username}`);
     const row = r.rows[0];
     res.json({ ok: true, review: { status: row.status, note: row.note, by: row.reviewed_by, at: row.reviewed_at,
-      ...(row.status === 'approved' ? { position: { lat, lon } } : {}) } });
+      ...(row.status === 'approved' ? { position: { lat, lon }, privacyKm } : {}) } });
   } catch (err) {
     internalError(res, err, 'PUT /api/admin/repeater-locations/:ref');
   }

@@ -229,6 +229,10 @@
   .loc-rev { font-size: 11px; white-space: nowrap; }
   .loc-rev.approved { color: var(--accent); }
   .loc-rev.dismissed { color: var(--text-muted); }
+  .loc-rev.mobile { color: #64b5f6; }
+  .loc-privacy { font-size: 12px; color: var(--text-secondary); display: inline-flex; gap: 6px; align-items: center; }
+  .loc-privacy select { background: var(--surface); color: var(--text); border: 1px solid var(--border-light); border-radius: 6px; padding: 5px 6px; font-family: inherit; }
+  .loc-spot-info { flex: 1 1 100%; font-size: 11px; color: var(--text-muted); }
   #loc-map { height: 420px; border-radius: 8px; border: 1px solid var(--border); }
   .loc-detail { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; position: sticky; top: 10px; }
   .loc-detail h3 { font-size: 14px; margin-bottom: 6px; }
@@ -503,8 +507,10 @@
         <strong>Private: admins only.</strong> Many owners advertise a position away from their real
         site on purpose, so they can't be doxed. These estimates come from where drivers heard each
         repeater, and may show what an owner chose to hide. They are never shown on the map, in the
-        public API or on CoreScope. Approving one only records it here (and lets the check place that
-        radio's short-ID squares); it changes nothing public. Don't copy positions out of this page.
+        public API or on CoreScope. Approving saves a spot the privacy distance you pick away from the
+        estimate, never the estimate itself; it only lets the check place that radio's short-ID squares
+        and changes nothing public. Mark repeaters that move as <em>Mobile</em>: nothing is saved for
+        them. Don't copy positions out of this page.
       </div>
       <div class="loc-filters">
         <label>Show <select id="loc-kind" onchange="locRender()">
@@ -529,7 +535,7 @@
         </div>
         <div class="loc-detail">
           <div id="loc-map"></div>
-          <div class="loc-legend">Grey pin: the position CoreScope has (the owner's). Orange: the estimate. Green: approved. Dots: squares that heard it, brighter = stronger.</div>
+          <div class="loc-legend">Grey: the position CoreScope has (the owner's). Orange: the estimate. Blue pin: the spot to save, the privacy distance away (drag it). Green: the spot already approved. Dots: squares that heard it, brighter = stronger.</div>
           <div id="loc-info"><div class="loc-facts">Pick a row.</div></div>
         </div>
       </div>
@@ -1362,7 +1368,43 @@ async function integrationDefaults() {
 // ── Utility ───────────────────────────────────────────────
 // ── Repeater locations (INWW-60, admin only) ───────────────
 // Estimates can reveal a site an owner hid on purpose: they stay on this page.
-let locData = null, locSel = null, locMap = null, locLayer = null;
+let locData = null, locSel = null, locMap = null, locLayer = null, locSpot = null, locItem = null;
+const LOC_PRIVACY_KM = [0, 0.5, 1, 2, 5];
+const LOC_PRIVACY_DEFAULT = 1;
+
+// A spot about km from p, in a random direction (between 0.6 and 1 times km, so it's
+// never right on the estimate). The estimate itself is never saved.
+function locNearby(p, km) {
+  if (!km) return { lat: p.lat, lon: p.lon };
+  const d = km * (0.6 + 0.4 * Math.random()), a = Math.random() * 2 * Math.PI;
+  const lat = p.lat + (d / 111.32) * Math.cos(a);
+  const lon = p.lon + (d / (111.32 * Math.cos(p.lat * Math.PI / 180))) * Math.sin(a);
+  return { lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5 };
+}
+
+function locKm(a, b) {
+  const R = 6371, r = x => x * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// The green spot that would be saved: draggable; a new privacy distance re-rolls it.
+function locPlaceSpot(km) {
+  if (locSpot) { locLayer.removeLayer(locSpot); locSpot = null; }
+  if (!locItem || locItem.review?.status === 'mobile') return;
+  const p = locNearby(locItem.estimate, km);
+  locSpot = L.marker([p.lat, p.lon], { draggable: true, title: 'Spot to save' }).addTo(locLayer);
+  locSpot.bindTooltip('Spot to save (drag to move)');
+  locSpot.on('drag', locSpotInfo);
+  locSpotInfo();
+}
+
+function locSpotInfo() {
+  const el = document.getElementById('loc-spot-info');
+  if (!el || !locSpot) return;
+  const ll = locSpot.getLatLng();
+  el.textContent = `The blue spot is ${locKm(locItem.estimate, { lat: ll.lat, lon: ll.lng }).toFixed(1)} km from the estimate.`;
+}
 const LOC_KIND = {
   offset: ['Pin off', 'The squares that heard it centre well away from its CoreScope position.'],
   unplaced: ['No pin', 'CoreScope lists it but has no position for it.'],
@@ -1449,7 +1491,7 @@ async function locSelect(ref) {
   };
   if (item.pin) mark(item.pin, '#9e9e9e', 'CoreScope position (the owner’s)');
   mark(item.estimate, '#ff9800', 'Estimate');
-  if (item.review && item.review.position) mark(item.review.position, '#00e676', 'Approved');
+  if (item.review && item.review.position) mark(item.review.position, '#00e676', `Approved spot (${item.review.privacyKm ?? 0} km privacy distance)`);
   if (pts.length) locMap.fitBounds(pts, { padding: [20, 20], maxZoom: 13 });
 
   const facts = [
@@ -1461,20 +1503,38 @@ async function locSelect(ref) {
   if (item.likely && item.likely.length) facts.push(`Probably the same radio as: ${item.likely.map(l => `<a href="#" data-ref="${escHtml(l.ref)}">${escHtml(l.name || l.ref)}</a>`).join(', ')}.`);
   if (item.review) {
     const rv = item.review;
-    facts.push(`<strong>${escHtml(rv.status)}</strong> by ${escHtml(rv.by)} on ${escHtml(new Date(rv.at).toLocaleString())}${rv.note ? ': ' + escHtml(rv.note) : ''}.`
-      + (rv.estimateMovedKm > 1 ? ` The estimate has moved ${escHtml(rv.estimateMovedKm)} km since.` : ''));
+    const what = { approved: `Approved, saved ${rv.privacyKm ?? 0} km from the estimate`, dismissed: 'Dismissed (position left as it is)',
+      mobile: 'Mobile repeater: no position is ever saved' }[rv.status] || rv.status;
+    const moved = rv.status === 'approved' && rv.estimateMovedKm > (rv.privacyKm || 0) + 1;
+    facts.push(`<strong>${escHtml(what)}</strong>, by ${escHtml(rv.by)} on ${escHtml(new Date(rv.at).toLocaleString())}${rv.note ? ': ' + escHtml(rv.note) : ''}.`
+      + (moved ? ` New drives have moved the estimate: the saved spot is now ${escHtml(rv.estimateMovedKm)} km from it.` : ''));
   }
   info.innerHTML = `<h3>${item.name ? escHtml(item.name) : escHtml(item.ref)}</h3>
     <div class="loc-facts">${facts.join('<br>')}</div>
     <div class="loc-actions">
       <input id="loc-note" maxlength="500" placeholder="Note (optional): e.g. owner confirmed, offset on purpose" value="${escHtml(item.review?.note || '')}">
-      <button class="btn btn-secondary" id="loc-approve">Approve estimate</button>
+      <label class="loc-privacy">Privacy distance
+        <select id="loc-privacy">${LOC_PRIVACY_KM.map(k => `<option value="${k}" ${k === (item.review?.privacyKm ?? LOC_PRIVACY_DEFAULT) ? 'selected' : ''}>${k ? k + ' km' : 'exact'}</option>`).join('')}</select>
+      </label>
+      <button class="btn btn-secondary" id="loc-reroll" title="Another random spot at this distance">New spot</button>
+      <div class="loc-spot-info" id="loc-spot-info"></div>
+      <button class="btn btn-secondary" id="loc-approve">Approve the blue spot</button>
       <button class="btn btn-secondary" id="loc-dismiss">Dismiss (leave as is)</button>
+      <button class="btn btn-secondary" id="loc-mobile" title="Acknowledge a repeater that moves: no position is ever saved">Mobile repeater</button>
       ${item.review ? '<button class="btn btn-secondary" id="loc-undo">Undo review</button>' : ''}
     </div>`;
   info.querySelectorAll('a[data-ref]').forEach(a => a.onclick = e => { e.preventDefault(); locSelect(a.dataset.ref); });
-  document.getElementById('loc-approve').onclick = () => locReview(item, { status: 'approved', lat: item.estimate.lat, lon: item.estimate.lon });
+  locItem = item;
+  const privacy = document.getElementById('loc-privacy');
+  locPlaceSpot(Number(privacy.value));
+  privacy.onchange = () => locPlaceSpot(Number(privacy.value));
+  document.getElementById('loc-reroll').onclick = () => locPlaceSpot(Number(privacy.value));
+  document.getElementById('loc-approve').onclick = () => {
+    const ll = locSpot.getLatLng();
+    locReview(item, { status: 'approved', lat: Math.round(ll.lat * 1e5) / 1e5, lon: Math.round(ll.lng * 1e5) / 1e5, privacyKm: Number(privacy.value) });
+  };
   document.getElementById('loc-dismiss').onclick = () => locReview(item, { status: 'dismissed' });
+  document.getElementById('loc-mobile').onclick = () => locReview(item, { status: 'mobile' });
   const undo = document.getElementById('loc-undo');
   if (undo) undo.onclick = () => locReview(item, { status: null });
 }
@@ -1484,7 +1544,8 @@ async function locReview(item, body) {
   const r = await api('PUT', `/api/admin/repeater-locations/${encodeURIComponent(item.ref)}`, body);
   if (!r) return;
   if (!r.ok) { showMsg('loc-msg', r.data.error || 'Could not save', false); return; }
-  showMsg('loc-msg', body.status === null ? 'Review undone.' : `Saved: ${body.status}.`, true);
+  showMsg('loc-msg', body.status === null ? 'Review undone.'
+    : body.status === 'mobile' ? 'Saved: mobile repeater, no position saved.' : `Saved: ${body.status}.`, true);
   await loadLocations();
   locSelect(item.ref);
 }

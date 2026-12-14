@@ -119,7 +119,7 @@ The app serves two things from a single port (3001 on apollo → 3000 inside con
 | `POST` | `/api/admin/integration/check` | JWT admin | Fetch CoreScope's node list now; returns the fetch status. |
 | `GET` | `/api/admin/repeater-locations` | JWT admin | INWW-60 location check (`lib/location_check.js`): estimates from coverage, merged with reviews. **Private** (owners offset pins on purpose): never expose estimates publicly. |
 | `GET` | `/api/admin/repeater-locations/:ref/cells` | JWT admin | The squares behind one item, for the admin map. |
-| `PUT` | `/api/admin/repeater-locations/:ref` | JWT admin | Approve (with lat/lon), dismiss, or `{status:null}` to undo. Table `repeater_location_reviews`. |
+| `PUT` | `/api/admin/repeater-locations/:ref` | JWT admin | Approve (lat/lon = a spot `privacyKm` from the estimate, chosen by the admin; the estimate is never stored), dismiss, `mobile` (never a position), or `{status:null}` to undo. Table `repeater_location_reviews`. |
 
 **Invite flow** (`routes/invite.js`):
 | Method | Endpoint | Behaviour |
