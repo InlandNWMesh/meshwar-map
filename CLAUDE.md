@@ -56,7 +56,7 @@ committed, deployed to **wardrive-dev** on lab003 and tested there before it goe
 either needs Roger's OK. wardrive-dev runs only committed code from its own checkout:
 
 ```bash
-~/wardrive-dev/deploy-dev.sh [ref]   # default: this repo's current branch; http://100.69.69.10:8098
+~/wardrive-dev/deploy-dev.sh [ref]   # default: this repo's current branch; https://wardrive-dev.lcnb.cc
 ~/wardrive-dev/load-coverage.sh      # fresh copy of live coverage (read-only on vps004)
 ```
 
