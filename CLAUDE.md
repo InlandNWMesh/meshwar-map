@@ -113,6 +113,8 @@ The app serves two things from a single port (3001 on apollo → 3000 inside con
 | `GET` | `/api/admin/token-search` | JWT admin/viewer | Look up a contributor token. |
 | `GET/POST/DELETE` | `/api/admin/invites` | JWT admin | Invite link management. |
 | `GET/PUT/DELETE` | `/api/admin/geofence` | JWT admin/viewer | Server geofence polygon. |
+| `GET/PUT` | `/api/admin/integration` | JWT admin/viewer (PUT admin) | CoreScope link settings (`lib/integration.js`); PUT `{}` resets to defaults. |
+| `POST` | `/api/admin/integration/check` | JWT admin | Fetch CoreScope's node list now; returns the fetch status. |
 
 **Invite flow** (`routes/invite.js`):
 | Method | Endpoint | Behaviour |
@@ -123,6 +125,13 @@ The app serves two things from a single port (3001 on apollo → 3000 inside con
 **Other:**
 - `GET /api/geofence` — public geofence read (for frontend display)
 - `GET /api/contributions/:key` — list geohashes contributed by a token
+
+**CoreScope integration** (switches in Admin → Integrations, `lib/integration.js`; no API key, all public):
+- `GET /api/integration` — what this server uses from CoreScope and shares with it (CoreScope's admin Check reads it)
+- `GET /api/repeaters` — repeater/room positions from CoreScope's `/api/nodes`, 15 min cache; 404 when turned off
+- `GET /api/repeaters/:key/coverage` — squares that reached one repeater (12+ hex); 404 when sharing is off
+- `GET /api/radios/:key` — drivers who linked that radio and their daily totals, never positions; 404 when sharing is off
+- The last two honour the allowed-origins list (CORS); an empty list allows any site
 
 ### Data model
 
@@ -186,7 +195,7 @@ Managed via SQL migration files in `db/migrations/` (applied automatically at st
 
 **`user_contributions`** — tracks which geohash-7 cells each contributor has uploaded to
 
-**`server_config`** — key/value store for server settings (currently only `geofence`)
+**`server_config`** — key/value store for server settings (`geofence`, `app_config`, `integration`, `min_app_version`, `recommended_app_version`)
 
 ### Frontend
 
