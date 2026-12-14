@@ -207,6 +207,35 @@
   .int-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .int-actions .btn-primary { width: auto; margin-top: 0; padding: 8px 18px; }
   .int-card fieldset:disabled { opacity: 0.6; }
+  /* Repeater locations (INWW-60) */
+  .loc-warn { border: 1px solid rgba(255,183,77,0.35); background: rgba(255,183,77,0.07); color: #ffcc80; border-radius: 8px; padding: 10px 14px; font-size: 12px; line-height: 1.6; margin-bottom: 14px; }
+  .loc-filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; }
+  .loc-filters select { background: var(--surface); color: var(--text); border: 1px solid var(--border-light); border-radius: 6px; padding: 6px 8px; font-family: inherit; }
+  .loc-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 1000px) { .loc-layout { grid-template-columns: 1fr; } }
+  .loc-list { max-height: 640px; overflow: auto; }
+  .loc-list tbody tr { cursor: pointer; }
+  .loc-list tbody tr:hover td { background: rgba(255,255,255,0.03); }
+  .loc-list tbody tr.sel td { background: rgba(0,230,118,0.08); }
+  .loc-list td, .loc-list th { font-size: 12px; padding: 8px 8px; }
+  .loc-list th { font-size: 10px; }
+  .loc-list .mono { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .loc-kind { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+  .loc-kind.offset { color: #ffb74d; background: rgba(255,183,77,0.12); }
+  .loc-kind.unplaced { color: #64b5f6; background: rgba(100,181,246,0.12); }
+  .loc-kind.orphan { color: #ce93d8; background: rgba(206,147,216,0.12); }
+  .loc-kind.unknown { color: #aaa; background: rgba(170,170,170,0.1); }
+  .loc-kind.fits { color: var(--accent); background: var(--accent-dim); }
+  .loc-rev { font-size: 11px; white-space: nowrap; }
+  .loc-rev.approved { color: var(--accent); }
+  .loc-rev.dismissed { color: var(--text-muted); }
+  #loc-map { height: 420px; border-radius: 8px; border: 1px solid var(--border); }
+  .loc-detail { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; position: sticky; top: 10px; }
+  .loc-detail h3 { font-size: 14px; margin-bottom: 6px; }
+  .loc-facts { font-size: 12px; color: var(--text-secondary); line-height: 1.7; margin: 8px 0; }
+  .loc-legend { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+  .loc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .loc-actions input { flex: 1 1 100%; background: rgba(255,255,255,0.04); border: 1px solid var(--border-light); border-radius: 6px; color: var(--text); padding: 7px 10px; font-size: 12px; font-family: inherit; }
   fieldset { border: 0; }
   .geofence-status { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
   .geofence-status.active { color: var(--accent); }
@@ -464,6 +493,49 @@
       <div id="int-msg"></div>
     </div>
 
+    <!-- Repeater locations tab (admin only, INWW-60) -->
+    <div class="tab-panel" id="tab-locations">
+      <div class="section-header">
+        <span class="section-title">Repeater locations</span>
+        <button class="btn btn-secondary" onclick="loadLocations(true)">Recheck now</button>
+      </div>
+      <div class="loc-warn">
+        <strong>Private: admins only.</strong> Many owners advertise a position away from their real
+        site on purpose, so they can't be doxed. These estimates come from where drivers heard each
+        repeater, and may show what an owner chose to hide. They are never shown on the map, in the
+        public API or on CoreScope. Approving one only records it here (and lets the check place that
+        radio's short-ID squares); it changes nothing public. Don't copy positions out of this page.
+      </div>
+      <div class="loc-filters">
+        <label>Show <select id="loc-kind" onchange="locRender()">
+          <option value="review">Needs a look</option>
+          <option value="offset">Pin far from its coverage</option>
+          <option value="unplaced">No position in CoreScope</option>
+          <option value="orphan">Short ID with no repeater nearby</option>
+          <option value="unknown">Not in CoreScope</option>
+          <option value="fits">Pin fits coverage</option>
+          <option value="all">All</option>
+        </select></label>
+        <label><input type="checkbox" id="loc-recent" checked onchange="locRender()"> Heard in the last 90 days</label>
+        <label><input type="checkbox" id="loc-reviewed" onchange="locRender()"> Include reviewed</label>
+        <span id="loc-count"></span>
+      </div>
+      <div class="loc-layout">
+        <div class="table-wrap loc-list">
+          <table>
+            <thead><tr><th>What</th><th>Repeater</th><th>Squares</th><th>Off by</th><th>Heard</th><th></th></tr></thead>
+            <tbody id="loc-tbody"><tr><td colspan="6"><div class="empty-state">Loading...</div></td></tr></tbody>
+          </table>
+        </div>
+        <div class="loc-detail">
+          <div id="loc-map"></div>
+          <div class="loc-legend">Grey pin: the position CoreScope has (the owner's). Orange: the estimate. Green: approved. Dots: squares that heard it, brighter = stronger.</div>
+          <div id="loc-info"><div class="loc-facts">Pick a row.</div></div>
+        </div>
+      </div>
+      <div id="loc-msg"></div>
+    </div>
+
     <!-- Users tab (admin) -->
     <div class="tab-panel" id="tab-users">
       <div class="section-header">
@@ -598,6 +670,7 @@ const ALL_TABS = [
   { id: 'users',         label: 'Users',        roles: ['admin'] },
   { id: 'geofence',      label: 'Geofence',     roles: ['admin'] },
   { id: 'integrations',  label: 'Integrations', roles: ['admin','viewer'] },
+  { id: 'locations',     label: 'Repeater locations', roles: ['admin'] },
 ];
 
 function visibleTabs(role) {
@@ -627,6 +700,7 @@ function switchTab(id) {
   if (id === 'users')        loadUsers();
   if (id === 'geofence')     loadGeofenceTab();
   if (id === 'integrations') loadIntegrations();
+  if (id === 'locations')    loadLocations();
 }
 
 // ── Login / Signout ───────────────────────────────────────
@@ -1286,6 +1360,135 @@ async function integrationDefaults() {
 }
 
 // ── Utility ───────────────────────────────────────────────
+// ── Repeater locations (INWW-60, admin only) ───────────────
+// Estimates can reveal a site an owner hid on purpose: they stay on this page.
+let locData = null, locSel = null, locMap = null, locLayer = null;
+const LOC_KIND = {
+  offset: ['Pin off', 'The squares that heard it centre well away from its CoreScope position.'],
+  unplaced: ['No pin', 'CoreScope lists it but has no position for it.'],
+  orphan: ['Short ID', 'Squares recorded this short ID far (60+ km) from every repeater that has it.'],
+  unknown: ['Unlisted', 'Heard under an ID no CoreScope repeater has: retired, re-keyed, or never heard by an observer.'],
+  fits: ['Fits', 'Its position matches where it was heard.'],
+};
+
+async function loadLocations(force) {
+  const tb = document.getElementById('loc-tbody');
+  if (force) tb.innerHTML = '<tr><td colspan="6"><div class="empty-state">Checking...</div></td></tr>';
+  const r = await api('GET', '/api/admin/repeater-locations' + (force ? '?refresh=1' : ''));
+  if (!r) return;
+  if (!r.ok) { tb.innerHTML = `<tr><td colspan="6"><div class="empty-state">${escHtml(r.data.error || 'Could not load')}</div></td></tr>`; return; }
+  locData = r.data;
+  locRender();
+}
+
+function locVisible() {
+  if (!locData) return [];
+  const kind = document.getElementById('loc-kind').value;
+  const recent = document.getElementById('loc-recent').checked;
+  const reviewed = document.getElementById('loc-reviewed').checked;
+  const cutoff = Date.now() - 90 * 864e5;
+  return locData.items.filter(i =>
+    (kind === 'all' || (kind === 'review' ? i.kind !== 'fits' : i.kind === kind)) &&
+    (!recent || (i.lastHeard && Date.parse(i.lastHeard) >= cutoff)) &&
+    (reviewed || !i.review));
+}
+
+function locLabel(i) {
+  const name = i.name ? escHtml(i.name) : '<span class="mono">unnamed</span>';
+  return `${name}<br><span class="mono">${escHtml(i.ref)}</span>`;
+}
+
+function locRender() {
+  const rows = locVisible();
+  document.getElementById('loc-count').textContent =
+    `${rows.length} shown · checked ${locData ? new Date(locData.generatedAt).toLocaleTimeString() : '—'}`;
+  const tb = document.getElementById('loc-tbody');
+  if (!rows.length) { tb.innerHTML = '<tr><td colspan="6"><div class="empty-state">Nothing here.</div></td></tr>'; return; }
+  tb.innerHTML = rows.map(i => `<tr data-ref="${escHtml(i.ref)}" class="${i.ref === locSel ? 'sel' : ''}">
+    <td><span class="loc-kind ${i.kind}">${escHtml(LOC_KIND[i.kind][0])}</span></td>
+    <td>${locLabel(i)}</td>
+    <td>${escHtml(i.squares)}<br><span class="mono">${escHtml(i.confidence)}</span></td>
+    <td>${i.offsetKm != null ? escHtml(i.offsetKm) + ' km' : '—'}</td>
+    <td>${i.lastHeard ? escHtml(new Date(i.lastHeard).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : '—'}</td>
+    <td>${i.review ? `<span class="loc-rev ${i.review.status}">${escHtml(i.review.status)}</span>` : ''}</td>
+  </tr>`).join('');
+  tb.querySelectorAll('tr[data-ref]').forEach(tr => tr.onclick = () => locSelect(tr.dataset.ref));
+}
+
+function locEnsureMap() {
+  if (locMap) return;
+  locMap = L.map('loc-map', { center: [47.6588, -117.4260], zoom: 9 });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(locMap);
+  locLayer = L.layerGroup().addTo(locMap);
+}
+
+async function locSelect(ref) {
+  locSel = ref;
+  document.querySelectorAll('#loc-tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.ref === ref));
+  locEnsureMap();
+  setTimeout(() => locMap.invalidateSize(), 0);
+  const info = document.getElementById('loc-info');
+  info.innerHTML = '<div class="loc-facts">Loading...</div>';
+  const r = await api('GET', `/api/admin/repeater-locations/${encodeURIComponent(ref)}/cells`);
+  if (!r || locSel !== ref) return;
+  if (!r.ok) { info.innerHTML = `<div class="loc-facts">${escHtml(r.data.error || 'Could not load')}</div>`; return; }
+  const { item, cells } = r.data;
+  locLayer.clearLayers();
+  const sigs = cells.map(c => c.sig).filter(v => v != null);
+  const lo = Math.min(...sigs), hi = Math.max(...sigs);
+  const pts = [];
+  for (const c of cells) {
+    const f = c.sig == null || hi === lo ? 0.5 : (c.sig - lo) / (hi - lo);
+    L.circleMarker([c.lat, c.lon], { radius: 4, weight: 0, fillColor: `hsl(${200 - 80 * f}, 90%, ${35 + 30 * f}%)`, fillOpacity: 0.85 })
+      .bindTooltip(`signal ${c.sig == null ? '?' : Math.round(c.sig)}`).addTo(locLayer);
+    pts.push([c.lat, c.lon]);
+  }
+  const mark = (p, color, label) => {
+    L.circleMarker([p.lat, p.lon], { radius: 9, color: '#000', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(label).addTo(locLayer);
+    pts.push([p.lat, p.lon]);
+  };
+  if (item.pin) mark(item.pin, '#9e9e9e', 'CoreScope position (the owner’s)');
+  mark(item.estimate, '#ff9800', 'Estimate');
+  if (item.review && item.review.position) mark(item.review.position, '#00e676', 'Approved');
+  if (pts.length) locMap.fitBounds(pts, { padding: [20, 20], maxZoom: 13 });
+
+  const facts = [
+    escHtml(LOC_KIND[item.kind][1]),
+    `${escHtml(item.squares)} squares; the strongest ones lie within ${escHtml(item.topSpreadKm)} km of the estimate, all of them within ${escHtml(item.spreadKm)} km (median). Confidence: ${escHtml(item.confidence)}.`,
+  ];
+  if (item.pin) facts.push(`CoreScope's position is ${escHtml(item.offsetKm)} km from the estimate; the nearest square that heard it is ${escHtml(item.nearestSquareKm)} km from that position.`);
+  if (item.candidates && item.candidates.length) facts.push(`Repeaters with this ID elsewhere: ${item.candidates.map(escHtml).join(', ')}.`);
+  if (item.likely && item.likely.length) facts.push(`Probably the same radio as: ${item.likely.map(l => `<a href="#" data-ref="${escHtml(l.ref)}">${escHtml(l.name || l.ref)}</a>`).join(', ')}.`);
+  if (item.review) {
+    const rv = item.review;
+    facts.push(`<strong>${escHtml(rv.status)}</strong> by ${escHtml(rv.by)} on ${escHtml(new Date(rv.at).toLocaleString())}${rv.note ? ': ' + escHtml(rv.note) : ''}.`
+      + (rv.estimateMovedKm > 1 ? ` The estimate has moved ${escHtml(rv.estimateMovedKm)} km since.` : ''));
+  }
+  info.innerHTML = `<h3>${item.name ? escHtml(item.name) : escHtml(item.ref)}</h3>
+    <div class="loc-facts">${facts.join('<br>')}</div>
+    <div class="loc-actions">
+      <input id="loc-note" maxlength="500" placeholder="Note (optional): e.g. owner confirmed, offset on purpose" value="${escHtml(item.review?.note || '')}">
+      <button class="btn btn-secondary" id="loc-approve">Approve estimate</button>
+      <button class="btn btn-secondary" id="loc-dismiss">Dismiss (leave as is)</button>
+      ${item.review ? '<button class="btn btn-secondary" id="loc-undo">Undo review</button>' : ''}
+    </div>`;
+  info.querySelectorAll('a[data-ref]').forEach(a => a.onclick = e => { e.preventDefault(); locSelect(a.dataset.ref); });
+  document.getElementById('loc-approve').onclick = () => locReview(item, { status: 'approved', lat: item.estimate.lat, lon: item.estimate.lon });
+  document.getElementById('loc-dismiss').onclick = () => locReview(item, { status: 'dismissed' });
+  const undo = document.getElementById('loc-undo');
+  if (undo) undo.onclick = () => locReview(item, { status: null });
+}
+
+async function locReview(item, body) {
+  if (body.status !== null) body.note = document.getElementById('loc-note').value;
+  const r = await api('PUT', `/api/admin/repeater-locations/${encodeURIComponent(item.ref)}`, body);
+  if (!r) return;
+  if (!r.ok) { showMsg('loc-msg', r.data.error || 'Could not save', false); return; }
+  showMsg('loc-msg', body.status === null ? 'Review undone.' : `Saved: ${body.status}.`, true);
+  await loadLocations();
+  locSelect(item.ref);
+}
+
 function showMsg(containerId, text, success) {
   const el = document.getElementById(containerId);
   if (!el) return;

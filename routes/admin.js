@@ -435,6 +435,86 @@ router.put('/app-config', async (req, res) => {
 
 // CoreScope integration settings (lib/integration.js): effective values, the stored
 // overrides, the defaults, and how the last CoreScope fetches went.
+// ── Repeater locations (INWW-60) ─────────────────────────────────────────────
+// ADMINS ONLY, never cached: estimates of where repeaters really are, from coverage.
+// Owners often advertise a position away from the real site on purpose (anti-doxing),
+// so none of this goes to a public API, the public map or CoreScope. Approving only
+// records the admin's verdict and feeds the check itself (lib/location_check.js).
+
+const locationReviews = require('../lib/location_reviews');
+const LOC_REF_RE = /^[0-9A-F]{2,64}$/;
+
+function noStore(res) { res.set('Cache-Control', 'no-store'); }
+
+router.get('/repeater-locations', async (req, res) => {
+  if (!requireAuth(req, res, ['admin'])) return;
+  noStore(res);
+  try {
+    res.json(await locationReviews.list({ force: req.query.refresh === '1' }));
+  } catch (err) {
+    if (err instanceof corescope.IntegrationOff) return res.status(409).json({ error: 'The CoreScope integration is off (Integrations tab).' });
+    internalError(res, err, 'GET /api/admin/repeater-locations');
+  }
+});
+
+router.get('/repeater-locations/:ref/cells', async (req, res) => {
+  if (!requireAuth(req, res, ['admin'])) return;
+  noStore(res);
+  const ref = String(req.params.ref || '').toUpperCase();
+  if (!LOC_REF_RE.test(ref)) return res.status(400).json({ error: 'ref must be 2 to 64 hex characters' });
+  try {
+    const r = await locationReviews.cells(ref);
+    if (!r) return res.status(404).json({ error: 'not in the current check' });
+    res.json(r);
+  } catch (err) {
+    if (err instanceof corescope.IntegrationOff) return res.status(409).json({ error: 'The CoreScope integration is off (Integrations tab).' });
+    internalError(res, err, 'GET /api/admin/repeater-locations/:ref/cells');
+  }
+});
+
+// Body: { status: 'approved', lat, lon, note? } | { status: 'dismissed', note? } | { status: null } (undo).
+router.put('/repeater-locations/:ref', async (req, res) => {
+  const who = requireAuth(req, res, ['admin']);
+  if (!who) return;
+  noStore(res);
+  const ref = String(req.params.ref || '').toUpperCase();
+  if (!LOC_REF_RE.test(ref)) return res.status(400).json({ error: 'ref must be 2 to 64 hex characters' });
+  const b = req.body || {};
+  const note = b.note == null ? null : String(b.note).trim().slice(0, 500) || null;
+  try {
+    if (b.status === null) {
+      await db.query('DELETE FROM repeater_location_reviews WHERE ref = $1', [ref]);
+      console.log(`repeater location review for ${ref} undone by ${who.username}`);
+      return res.json({ ok: true, review: null });
+    }
+    if (b.status !== 'approved' && b.status !== 'dismissed') {
+      return res.status(400).json({ error: "status must be 'approved', 'dismissed' or null" });
+    }
+    let lat = null, lon = null;
+    if (b.status === 'approved') {
+      lat = Number(b.lat); lon = Number(b.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        return res.status(400).json({ error: 'an approval needs lat and lon' });
+      }
+      lat = Math.round(lat * 1e5) / 1e5; lon = Math.round(lon * 1e5) / 1e5;
+    }
+    const r = await db.query(
+      `INSERT INTO repeater_location_reviews (ref, status, lat, lon, note, reviewed_by, reviewed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (ref) DO UPDATE SET status = EXCLUDED.status, lat = EXCLUDED.lat, lon = EXCLUDED.lon,
+         note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = NOW()
+       RETURNING status, note, reviewed_by, reviewed_at`,
+      [ref, b.status, lat, lon, note, who.username]);
+    // No coordinates in the log: it's read more widely than this table.
+    console.log(`repeater location ${ref} ${b.status} by ${who.username}`);
+    const row = r.rows[0];
+    res.json({ ok: true, review: { status: row.status, note: row.note, by: row.reviewed_by, at: row.reviewed_at,
+      ...(row.status === 'approved' ? { position: { lat, lon } } : {}) } });
+  } catch (err) {
+    internalError(res, err, 'PUT /api/admin/repeater-locations/:ref');
+  }
+});
+
 router.get('/integration', async (req, res) => {
   if (!requireAuth(req, res, ['admin', 'viewer'])) return;
   try {
