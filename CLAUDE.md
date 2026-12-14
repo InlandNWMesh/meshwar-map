@@ -51,6 +51,18 @@ It runs Forgejo's **`prod`** branch, pulled with a read-only key. Develop on lab
 Forgejo `inwmesh/wardrive` (`origin`; it mirrors to GitHub), move `prod` to what should go live,
 then deploy. `prod` can be ahead of the working branch: put new work on top of `origin/prod`.
 
+**Test on wardrive-dev first** (Roger, 2026-12-14; like scope3 for CoreScope): every code change is
+committed, deployed to **wardrive-dev** on lab003 and tested there before it goes to `prod`. Deploying to
+either needs Roger's OK. wardrive-dev runs only committed code from its own checkout:
+
+```bash
+~/wardrive-dev/deploy-dev.sh [ref]   # default: this repo's current branch; http://100.69.69.10:8098
+~/wardrive-dev/load-coverage.sh      # fresh copy of live coverage (read-only on vps004)
+```
+
+Its own database (disposable), local admin login (password in `~/secrets/wardrive-local-admin.txt`),
+the live CoreScope, no alerts. Files: homelab repo `hosts/lab003/wardrive-dev/`.
+
 **WARNING:** vps004's `docker-compose.yml` carries local Traefik labels/networks and
 `restart: always`, and `.env` holds the Carto key. They are not in git; never reset the file.
 
