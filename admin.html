@@ -193,6 +193,21 @@
   /* ── Geofence tab ──────────────────────────────────────── */
   #geofence-map { height: 420px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-light); margin-bottom: 16px; }
   .geofence-toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  /* ── Integrations tab ──────────────────────────────── */
+  .int-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .int-card .int-sub { font-size: 12px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.6; }
+  .int-check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+  .int-check input { margin-top: 3px; accent-color: var(--accent); }
+  .int-check span small { display: block; color: var(--text-muted); font-size: 12px; }
+  .int-card textarea { width: 100%; min-height: 70px; background: rgba(255,255,255,0.04); border: 1px solid var(--border-light); border-radius: 6px; color: var(--text); padding: 9px 12px; font-size: 13px; font-family: var(--mono); outline: none; resize: vertical; }
+  .int-card textarea:focus { border-color: var(--accent); }
+  .int-status { font-size: 12px; color: var(--text-secondary); margin-top: 10px; line-height: 1.7; }
+  .int-status .ok { color: var(--accent); }
+  .int-status .bad { color: #ff6b6b; }
+  .int-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .int-actions .btn-primary { width: auto; margin-top: 0; padding: 8px 18px; }
+  .int-card fieldset:disabled { opacity: 0.6; }
+  fieldset { border: 0; }
   .geofence-status { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
   .geofence-status.active { color: var(--accent); }
   .geofence-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.6; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
@@ -406,6 +421,49 @@
       <div class="msg hidden" id="geofence-msg"></div>
     </div>
 
+    <!-- Integrations tab (admin; viewers see it read-only) -->
+    <div class="tab-panel" id="tab-integrations">
+      <div class="section-header">
+        <span class="section-title">CoreScope integration</span>
+      </div>
+      <div class="geofence-hint">
+        Wardrive and CoreScope exchange only public data, so no API key is shared. CoreScope's
+        node pages read the two feeds below straight from visitors' browsers, where a key couldn't
+        be kept secret anyway. The switches here decide what is offered, and the allowed-sites list
+        decides which sites' pages may read it. CoreScope has its own switch for showing the
+        section (its admin site, Wardrive panel). Changes apply within a few seconds.
+      </div>
+      <fieldset id="int-fieldset">
+        <div class="token-card int-card">
+          <h3>Use CoreScope's data</h3>
+          <div class="int-sub">This server reads CoreScope's public node list (<code>/api/nodes</code>) every 15 minutes.</div>
+          <label class="int-check"><input type="checkbox" id="int-cs-enabled"><span>Connect to CoreScope<small>Off: CoreScope is never contacted. No repeater lines on the map, no radio names.</small></span></label>
+          <div class="field"><label for="int-cs-url">CoreScope address (fetched by this server)</label>
+            <input type="url" id="int-cs-url" placeholder="https://scope.inwmesh.org" autocapitalize="none" spellcheck="false"></div>
+          <div class="field"><label for="int-cs-public">Address for links (optional)</label>
+            <input type="url" id="int-cs-public" placeholder="Same as above" autocapitalize="none" spellcheck="false"></div>
+          <label class="int-check"><input type="checkbox" id="int-cs-map"><span>Repeaters on the map<small>A square's lines to the repeaters that heard it, and the repeater focus view (<code>/?repeater=</code>).</small></span></label>
+          <label class="int-check"><input type="checkbox" id="int-cs-lb"><span>Radios on the leaderboard<small>A driver's radio (only when they linked it in the app), named and linked from CoreScope.</small></span></label>
+          <div class="int-status" id="int-status">Loading...</div>
+        </div>
+        <div class="token-card int-card">
+          <h3>Share with CoreScope</h3>
+          <div class="int-sub">Feeds that CoreScope's node pages show. A feed that is off answers 404 and CoreScope hides its section.</div>
+          <label class="int-check"><input type="checkbox" id="int-sh-cov"><span>Repeater coverage<small><code>/api/repeaters/&lt;key&gt;/coverage</code>: the squares that reached a repeater. The same data the public map shows.</small></span></label>
+          <label class="int-check"><input type="checkbox" id="int-sh-radio"><span>Drives of linked radios<small><code>/api/radios/&lt;key&gt;</code>: per-day totals for a radio its owner linked in the app. Never squares or positions.</small></span></label>
+          <div class="field"><label for="int-sh-origins">Sites allowed to read these feeds (one per line, empty = any site)</label>
+            <textarea id="int-sh-origins" placeholder="https://scope.inwmesh.org" spellcheck="false"></textarea></div>
+          <div class="int-sub" style="margin-bottom:0">This only stops other sites' pages from reading the feeds in a browser. A direct request still gets the data, which is public anyway.</div>
+        </div>
+        <div class="int-actions">
+          <button class="btn btn-primary" onclick="integrationSave()">Save</button>
+          <button class="btn btn-secondary" onclick="integrationCheck()">Check CoreScope now</button>
+          <button class="btn btn-secondary" onclick="integrationDefaults()">Back to defaults</button>
+        </div>
+      </fieldset>
+      <div id="int-msg"></div>
+    </div>
+
     <!-- Users tab (admin) -->
     <div class="tab-panel" id="tab-users">
       <div class="section-header">
@@ -539,6 +597,7 @@ const ALL_TABS = [
   { id: 'invites',       label: 'Invites',      roles: ['admin'] },
   { id: 'users',         label: 'Users',        roles: ['admin'] },
   { id: 'geofence',      label: 'Geofence',     roles: ['admin'] },
+  { id: 'integrations',  label: 'Integrations', roles: ['admin','viewer'] },
 ];
 
 function visibleTabs(role) {
@@ -567,6 +626,7 @@ function switchTab(id) {
   if (id === 'invites')      loadInvites();
   if (id === 'users')        loadUsers();
   if (id === 'geofence')     loadGeofenceTab();
+  if (id === 'integrations') loadIntegrations();
 }
 
 // ── Login / Signout ───────────────────────────────────────
@@ -1134,6 +1194,92 @@ function updateGeofenceStatus(active) {
     el.textContent = 'No geofence set';
     el.className = 'geofence-status';
   }
+}
+
+// ── Integrations ──────────────────────────────────────────
+let intDefaults = null;
+
+function intFill(e) {
+  document.getElementById('int-cs-enabled').checked = e.corescope.enabled;
+  document.getElementById('int-cs-url').value = e.corescope.url;
+  document.getElementById('int-cs-public').value = e.corescope.publicUrl;
+  document.getElementById('int-cs-map').checked = e.corescope.mapRepeaters;
+  document.getElementById('int-cs-lb').checked = e.corescope.leaderboardRadios;
+  document.getElementById('int-sh-cov').checked = e.sharing.repeaterCoverage;
+  document.getElementById('int-sh-radio').checked = e.sharing.radioDrives;
+  document.getElementById('int-sh-origins').value = e.sharing.allowedOrigins.join('\n');
+  intSync();
+}
+
+// The CoreScope fields mean nothing while the connection is off.
+function intSync() {
+  const on = document.getElementById('int-cs-enabled').checked;
+  ['int-cs-url', 'int-cs-public', 'int-cs-map', 'int-cs-lb'].forEach(id => { document.getElementById(id).disabled = !on; });
+}
+
+function intStatusHtml(st, off) {
+  if (off) return 'Not connected: CoreScope is turned off.';
+  if (!st || (!st.lastOkAt && !st.lastErrorAt)) return 'Not fetched yet since the server started (it fetches when the map or leaderboard first needs it).';
+  const when = iso => iso ? new Date(iso).toLocaleString() : '—';
+  const okLater = st.lastOkAt && (!st.lastErrorAt || st.lastOkAt > st.lastErrorAt);
+  let h = okLater
+    ? `<span class="ok">● Reached</span> ${escHtml(st.url)} at ${escHtml(when(st.lastOkAt))}: ${escHtml(st.nodes)} nodes, ${escHtml(st.repeaters)} repeaters and rooms on the map.`
+    : `<span class="bad">● Failed</span> ${escHtml(st.url)} at ${escHtml(when(st.lastErrorAt))}: ${escHtml(st.lastError)}`;
+  if (!okLater && st.lastOkAt) h += `<br>Last success ${escHtml(when(st.lastOkAt))}; the map keeps that copy.`;
+  return h;
+}
+
+async function loadIntegrations() {
+  const r = await api('GET', '/api/admin/integration');
+  if (!r) return;
+  if (!r.ok) { showMsg('int-msg', r.data.error || 'Could not load the settings', false); return; }
+  intDefaults = r.data.defaults;
+  intFill(r.data.effective);
+  document.getElementById('int-status').innerHTML = intStatusHtml(r.data.status, !r.data.effective.corescope.enabled);
+  document.getElementById('int-fieldset').disabled = getSession()?.role !== 'admin';
+  document.getElementById('int-cs-enabled').onchange = intSync;
+}
+
+function intRead() {
+  return {
+    corescope: {
+      enabled: document.getElementById('int-cs-enabled').checked,
+      url: document.getElementById('int-cs-url').value.trim(),
+      publicUrl: document.getElementById('int-cs-public').value.trim(),
+      mapRepeaters: document.getElementById('int-cs-map').checked,
+      leaderboardRadios: document.getElementById('int-cs-lb').checked,
+    },
+    sharing: {
+      repeaterCoverage: document.getElementById('int-sh-cov').checked,
+      radioDrives: document.getElementById('int-sh-radio').checked,
+      allowedOrigins: document.getElementById('int-sh-origins').value.split(/[\s,]+/).filter(Boolean),
+    },
+  };
+}
+
+async function integrationSave() {
+  const r = await api('PUT', '/api/admin/integration', intRead());
+  if (!r) return;
+  if (!r.ok) { showMsg('int-msg', r.data.error || 'Save failed', false); return; }
+  intFill(r.data.effective);
+  showMsg('int-msg', 'Saved', true);
+}
+
+async function integrationCheck() {
+  document.getElementById('int-status').textContent = 'Checking...';
+  const r = await api('POST', '/api/admin/integration/check');
+  if (!r) return;
+  if (!r.ok) { showMsg('int-msg', r.data.error || 'Check failed', false); return; }
+  document.getElementById('int-status').innerHTML = intStatusHtml(r.data.status, r.data.off);
+}
+
+async function integrationDefaults() {
+  if (!confirm('Return every integration setting to its default?')) return;
+  const r = await api('PUT', '/api/admin/integration', {});
+  if (!r) return;
+  if (!r.ok) { showMsg('int-msg', r.data.error || 'Reset failed', false); return; }
+  intFill(r.data.effective);
+  showMsg('int-msg', 'Back to defaults', true);
 }
 
 // ── Utility ───────────────────────────────────────────────

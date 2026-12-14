@@ -6,6 +6,8 @@ const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const { requireAuth, generateInviteCode, internalError } = require('../lib/auth');
 const appConfig = require('../lib/app_config');
+const integration = require('../lib/integration');
+const corescope = require('../lib/corescope_repeaters');
 
 // ── GET /api/admin/contributors ───────────────────────────────────────────────
 
@@ -423,6 +425,72 @@ router.put('/app-config', async (req, res) => {
     res.json({ success: true, effective: appConfig.withDefaults(value), stored: value });
   } catch (err) {
     internalError(res, err, 'PUT /api/admin/app-config');
+  }
+});
+
+// ── GET /api/admin/integration ────────────────────────────────────────────────
+
+// CoreScope integration settings (lib/integration.js): effective values, the stored
+// overrides, the defaults, and how the last CoreScope fetches went.
+router.get('/integration', async (req, res) => {
+  if (!requireAuth(req, res, ['admin', 'viewer'])) return;
+  try {
+    const result = await db.query(`SELECT value FROM server_config WHERE key = 'integration'`);
+    const stored = result.rows[0]?.value ?? null;
+    res.json({
+      effective: integration.withDefaults(stored),
+      stored,
+      defaults: integration.DEFAULTS,
+      status: corescope.getStatus(),
+    });
+  } catch (err) {
+    internalError(res, err, 'GET /api/admin/integration');
+  }
+});
+
+// ── PUT /api/admin/integration ────────────────────────────────────────────────
+
+// Body: overrides, e.g. {"sharing": {"radioDrives": false}}; replaces what was stored.
+// null or {} returns every setting to its default.
+router.put('/integration', async (req, res) => {
+  const who = requireAuth(req, res, ['admin']);
+  if (!who) return;
+  const body = req.body;
+  const clear = body === null || (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0);
+  let value = null;
+  if (!clear) {
+    const v = integration.validate(body);
+    if (v.error) return res.status(400).json({ error: v.error });
+    value = v.value;
+  }
+  try {
+    if (clear) {
+      await db.query(`DELETE FROM server_config WHERE key = 'integration'`);
+    } else {
+      await db.query(
+        `INSERT INTO server_config (key, value) VALUES ('integration', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [JSON.stringify(value)]);
+    }
+    const effective = integration.set(value);
+    console.log(`integration settings saved by ${who.username || 'admin'}`);
+    res.json({ success: true, effective, stored: value });
+  } catch (err) {
+    internalError(res, err, 'PUT /api/admin/integration');
+  }
+});
+
+// ── POST /api/admin/integration/check ─────────────────────────────────────────
+
+// Fetch CoreScope's node list now and report how it went.
+router.post('/integration/check', async (req, res) => {
+  if (!requireAuth(req, res, ['admin'])) return;
+  try {
+    const s = await integration.get();
+    if (!s.corescope.enabled) return res.json({ off: true, status: corescope.getStatus() });
+    res.json({ status: await corescope.refresh() });
+  } catch (err) {
+    internalError(res, err, 'POST /api/admin/integration/check');
   }
 });
 

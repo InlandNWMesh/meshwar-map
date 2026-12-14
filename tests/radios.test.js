@@ -2,7 +2,13 @@ jest.mock('../lib/corescope_repeaters', () => {
   const actual = jest.requireActual('../lib/corescope_repeaters');
   return { ...actual, nodesForPrefix: jest.fn(async () => []) };
 });
+jest.mock('../lib/integration', () => {
+  const actual = jest.requireActual('../lib/integration');
+  return { ...actual, get: jest.fn(async () => actual.withDefaults(null)) };
+});
 const corescope = require('../lib/corescope_repeaters');
+const integration = require('../lib/integration');
+const BASE = 'https://scope.example.org';
 const { toPrefix, describeRadio, radiosForUsers, mergeDrives } = require('../lib/radios');
 
 describe('toPrefix', () => {
@@ -33,9 +39,10 @@ describe('indexByPrefix', () => {
 describe('describeRadio', () => {
   const node = { name: 'T-Deck', key: 'a1b2c3d4' + '00'.repeat(28), role: 'companion' };
   test('one match: name and CoreScope link', () => {
-    const r = describeRadio('A1B2C3D4', [node]);
+    const r = describeRadio('A1B2C3D4', [node], BASE);
     expect(r.name).toBe('T-Deck');
-    expect(r.url).toBe(`${corescope.CORESCOPE_URL}/#/nodes/${node.key}`);
+    expect(r.url).toBe(`${BASE}/#/nodes/${node.key}`);
+    expect(describeRadio('A1B2C3D4', [node], '').url).toBeNull();
   });
   test('none or several: just the prefix', () => {
     expect(describeRadio('A1B2C3D4', [])).toEqual({ prefix: 'A1B2C3D4', name: null, url: null });
@@ -55,8 +62,15 @@ describe('radiosForUsers', () => {
     expect(m.get(3).map(r => r.name)).toEqual(['T-Deck', null]);
     expect(m.get(5)[0].prefix).toBe('A1B2C3D4');
     expect(m.has(9)).toBe(false);
+    expect(m.get(3)[0].url).toBe(`${integration.ENV_URL}/#/nodes/a1b2c3d4ff`);
     expect((await radiosForUsers(db, [])).size).toBe(0);
     expect(calls.length).toBe(1);
+  });
+  test('nothing when the admin turned leaderboard radios off', async () => {
+    integration.get.mockImplementationOnce(async () => integration.withDefaults({ corescope: { leaderboardRadios: false } }));
+    const db = { query: jest.fn() };
+    expect((await radiosForUsers(db, [3])).size).toBe(0);
+    expect(db.query).not.toHaveBeenCalled();
   });
 });
 

@@ -11,6 +11,7 @@ const db = require('./lib/db');
 const redis = require('./lib/redis');
 const appConfig = require('./lib/app_config');
 const corescopeRepeaters = require('./lib/corescope_repeaters');
+const integration = require('./lib/integration');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -34,12 +35,31 @@ app.use('/api/radios',       require('./routes/radios'));
 app.use('/api/repeaters',    require('./routes/repeater_coverage'));
 
 // Repeater locations from CoreScope (cached 15 min) for the map's repeater lines.
+// 404 when the admin turned this off (Integrations tab); the map then draws no lines.
 app.get('/api/repeaters', async (req, res) => {
   try {
+    const s = await integration.get();
+    if (!s.corescope.enabled || !s.corescope.mapRepeaters) {
+      return res.status(404).json({ error: 'repeater locations are turned off' });
+    }
     res.set('Cache-Control', 'public, max-age=600').json(await corescopeRepeaters.getRepeaters());
   } catch (err) {
     res.status(502).json({ error: 'repeater locations unavailable' });
   }
+});
+
+// What this server shares and where its CoreScope is, for CoreScope's admin page
+// ("Check") and anyone wiring up another instance. No secrets, nothing per user.
+app.get('/api/integration', async (req, res) => {
+  const s = await integration.get();
+  res.set('Cache-Control', 'public, max-age=60').json({
+    corescope: { enabled: s.corescope.enabled, url: s.corescope.enabled ? integration.linkBase(s) : null },
+    sharing: {
+      radioDrives: s.sharing.radioDrives,
+      repeaterCoverage: s.sharing.repeaterCoverage,
+      allowedOrigins: s.sharing.allowedOrigins,   // [] = any site
+    },
+  });
 });
 
 app.get('/api/geofence', async (req, res) => {
