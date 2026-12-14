@@ -8,6 +8,9 @@ const { requireAuth, generateInviteCode, internalError } = require('../lib/auth'
 const appConfig = require('../lib/app_config');
 const integration = require('../lib/integration');
 const corescope = require('../lib/corescope_repeaters');
+const ntfy = require('../lib/ntfy');
+// Fetch status plus whether outage alerts can be sent (lib/corescope_watch.js).
+const csStatus = st => ({ ...st, alerts: ntfy.configured() });
 
 // ── GET /api/admin/contributors ───────────────────────────────────────────────
 
@@ -441,7 +444,7 @@ router.get('/integration', async (req, res) => {
       effective: integration.withDefaults(stored),
       stored,
       defaults: integration.DEFAULTS,
-      status: corescope.getStatus(),
+      status: csStatus(corescope.getStatus()),
     });
   } catch (err) {
     internalError(res, err, 'GET /api/admin/integration');
@@ -487,8 +490,8 @@ router.post('/integration/check', async (req, res) => {
   if (!requireAuth(req, res, ['admin'])) return;
   try {
     const s = await integration.get();
-    if (!s.corescope.enabled) return res.json({ off: true, status: corescope.getStatus() });
-    res.json({ status: await corescope.refresh() });
+    if (!s.corescope.enabled) return res.json({ off: true, status: csStatus(corescope.getStatus()) });
+    res.json({ status: csStatus(await corescope.refresh()) });
   } catch (err) {
     internalError(res, err, 'POST /api/admin/integration/check');
   }

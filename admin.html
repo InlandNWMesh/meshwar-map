@@ -1219,14 +1219,17 @@ function intSync() {
 
 function intStatusHtml(st, off) {
   if (off) return 'Not connected: CoreScope is turned off.';
-  if (!st || (!st.lastOkAt && !st.lastErrorAt)) return 'Not fetched yet since the server started (it fetches when the map or leaderboard first needs it).';
+  const alerts = st && st.alerts
+    ? '<br>Outage alerts: on (a push to mesh-network after 15 min of failures, and when it\'s back).'
+    : '<br>Outage alerts: off (the server has no NTFY_PASSWORD).';
+  if (!st || (!st.lastOkAt && !st.lastErrorAt)) return 'Not fetched yet since the server started (it checks within a minute, then every 5 min).' + alerts;
   const when = iso => iso ? new Date(iso).toLocaleString() : '—';
   const okLater = st.lastOkAt && (!st.lastErrorAt || st.lastOkAt > st.lastErrorAt);
   let h = okLater
     ? `<span class="ok">● Reached</span> ${escHtml(st.url)} at ${escHtml(when(st.lastOkAt))}: ${escHtml(st.nodes)} nodes, ${escHtml(st.repeaters)} repeaters and rooms on the map.`
     : `<span class="bad">● Failed</span> ${escHtml(st.url)} at ${escHtml(when(st.lastErrorAt))}: ${escHtml(st.lastError)}`;
   if (!okLater && st.lastOkAt) h += `<br>Last success ${escHtml(when(st.lastOkAt))}; the map keeps that copy.`;
-  return h;
+  return h + alerts;
 }
 
 async function loadIntegrations() {

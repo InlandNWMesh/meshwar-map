@@ -40,6 +40,8 @@ All environment variables must be set before running — see Deployment below.
 | `REDIS_HOST` | `redis` | |
 | `REDIS_PORT` | `6379` | |
 | `PORT` | `3000` | |
+| `NTFY_PASSWORD` | — | Optional. Turns on CoreScope outage alerts (`lib/corescope_watch.js`, ntfy topic `mesh-network`, publish-only user `wardrive`). Also `NTFY_URL`, `NTFY_TOPIC`, `NTFY_USER`. On vps004 it's in `.env` plus one line in the local `docker-compose.yml` |
+| `CORESCOPE_URL` | `https://scope.inwmesh.org` | Default CoreScope server; Admin → Integrations overrides it |
 
 ## Deployment
 

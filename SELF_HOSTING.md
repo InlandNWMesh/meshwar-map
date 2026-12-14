@@ -22,6 +22,8 @@ source /etc/environment
 `PG_PASSWORD` — PostgreSQL password for the `wardrive` database user.
 `ADMIN_TOKEN` — Bearer token required for `DELETE /api/samples` (data wipe) and initial admin password.
 `JWT_SECRET` — **Required.** Secret used to sign session JWTs. Generate with `openssl rand -hex 32`. The server will refuse to start if this is absent.
+`CORESCOPE_URL` — Optional. The CoreScope server repeater positions come from (default `https://scope.inwmesh.org`). An admin can change it, or turn the link off, on the admin page's **Integrations** tab.
+`NTFY_PASSWORD` — Optional. With it, the server pushes an alert to [ntfy](https://ntfy.sh) when CoreScope can't be reached for 15 minutes, and again when it's back. Set `NTFY_URL`, `NTFY_TOPIC` and `NTFY_USER` for your own server, and add the variables to the app's `environment:` in `docker-compose.yml`.
 
 ### 2. Clone and start
 

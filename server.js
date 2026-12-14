@@ -176,6 +176,11 @@ async function start() {
 
   const PORT = parseInt(process.env.PORT || '3000');
   app.listen(PORT, () => console.log(`Wardrive map server listening on port ${PORT}`));
+
+  // Push an alert (ntfy mesh-network) when CoreScope stays unreachable; off without NTFY_PASSWORD.
+  const ntfy = require('./lib/ntfy');
+  require('./lib/corescope_watch').start({ integration, repeaters: corescopeRepeaters, ntfy });
+  console.log(ntfy.configured() ? 'CoreScope outage alerts: on' : 'CoreScope outage alerts: off (no NTFY_PASSWORD)');
 }
 
 start().catch(err => {
