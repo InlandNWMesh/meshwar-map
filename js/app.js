@@ -2332,6 +2332,20 @@ async function loadMyContributions(key) {
 // ---------------------
 initContributorSession();
 loadData();
+openRepeaterFromUrl();
+
+// /?repeater=<public key> opens that repeater's focus view (CoreScope's repeater page links
+// here, INWW-59). Matches the full key, or a prefix of at least 12 hex.
+function openRepeaterFromUrl() {
+    const want = String(new URLSearchParams(window.location.search).get('repeater') || '').toLowerCase();
+    if (!/^[0-9a-f]{12,64}$/.test(want)) return;
+    loadScopeRepeaters().then(() => {
+        const r = (scopeRepeaterList || []).find(x => x.p === want || (x.p && x.p.startsWith(want)));
+        if (!r) return;
+        map.setView([r.la, r.lo], Math.max(map.getZoom(), 11), { animate: false });
+        openRepeaterDetails(r);
+    });
+}
 
 // Auto-refresh every 30 seconds
 setInterval(loadData, 30000);

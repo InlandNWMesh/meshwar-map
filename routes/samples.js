@@ -183,27 +183,33 @@ router.get('/repeaters', async (req, res) => {
 
 const HEARD_BY_LIMIT = 5000;
 
+// Rows for heard-by: [{ c, id, rssi, snr, t }], at most HEARD_BY_LIMIT, plus truncated.
+async function queryHeardBy(dbc, ids) {
+  const rows = await dbc.query(
+    `SELECT c.geohash, r.key AS id, r.value AS rep
+     FROM coverage_cells c, jsonb_each(c.repeaters) r
+     WHERE c.repeaters ?| $1::text[] AND r.key = ANY($1::text[])
+       AND c.last_update > NOW() - INTERVAL '${EXPIRY_DAYS} days'
+     LIMIT ${HEARD_BY_LIMIT + 1}`,
+    [ids]
+  );
+  const cells = rows.rows.slice(0, HEARD_BY_LIMIT).map(row => ({
+    c: row.geohash,
+    id: row.id,
+    rssi: row.rep?.rssi ?? null,
+    snr: row.rep?.snr ?? null,
+    t: row.rep?.lastSeen ?? null,
+  }));
+  return { cells, truncated: rows.rows.length > HEARD_BY_LIMIT };
+}
+
 router.get('/heard-by', async (req, res) => {
   const ids = heardByIds(req.query.key);
   if (!ids) return res.status(400).json({ error: 'key must be 2 to 64 hex characters' });
   try {
-    const rows = await db.query(
-      `SELECT c.geohash, r.key AS id, r.value AS rep
-       FROM coverage_cells c, jsonb_each(c.repeaters) r
-       WHERE c.repeaters ?| $1::text[] AND r.key = ANY($1::text[])
-         AND c.last_update > NOW() - INTERVAL '${EXPIRY_DAYS} days'
-       LIMIT ${HEARD_BY_LIMIT + 1}`,
-      [ids]
-    );
-    const cells = rows.rows.slice(0, HEARD_BY_LIMIT).map(row => ({
-      c: row.geohash,
-      id: row.id,
-      rssi: row.rep?.rssi ?? null,
-      snr: row.rep?.snr ?? null,
-      t: row.rep?.lastSeen ?? null,
-    }));
+    const { cells, truncated } = await queryHeardBy(db, ids);
     res.set('Cache-Control', 'public, max-age=120')
-      .json({ ids, truncated: rows.rows.length > HEARD_BY_LIMIT, cells });
+      .json({ ids, truncated, cells });
   } catch (err) {
     internalError(res, err, 'GET /api/samples/heard-by');
   }
@@ -520,3 +526,4 @@ router.delete('/', async (req, res) => {
 
 module.exports = router;
 module.exports.heardByIds = heardByIds;
+module.exports.queryHeardBy = queryHeardBy;
