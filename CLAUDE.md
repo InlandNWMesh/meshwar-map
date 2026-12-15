@@ -60,7 +60,7 @@ either needs Roger's OK. wardrive-dev runs only committed code from its own chec
 ~/wardrive-dev/load-coverage.sh      # fresh copy of live coverage (read-only on vps004)
 ```
 
-Its own database (disposable), local admin login (password in `~/secrets/wardrive-local-admin.txt`),
+Its own database (disposable), admin login `admin` with scope3's password (hash copied; a fresh database starts with `ADMIN_TOKEN`),
 the live CoreScope, no alerts. Files: homelab repo `hosts/lab003/wardrive-dev/`.
 
 **WARNING:** vps004's `docker-compose.yml` carries local Traefik labels/networks and
