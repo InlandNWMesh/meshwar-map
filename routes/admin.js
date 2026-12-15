@@ -8,6 +8,7 @@ const { requireAuth, generateInviteCode, internalError } = require('../lib/auth'
 const appConfig = require('../lib/app_config');
 const integration = require('../lib/integration');
 const corescope = require('../lib/corescope_repeaters');
+const repeaterImpact = require('../lib/repeater_impact');
 const ntfy = require('../lib/ntfy');
 // Fetch status plus whether outage alerts can be sent (lib/corescope_watch.js).
 const csStatus = st => ({ ...st, alerts: ntfy.configured() });
@@ -445,6 +446,37 @@ const locationReviews = require('../lib/location_reviews');
 const LOC_REF_RE = /^[0-9A-F]{2,64}$/;
 
 function noStore(res) { res.set('Cache-Control', 'no-store'); }
+
+// ── Repeater outage impact (INWW-62) ──────────────────────────────────────────
+// Admin-only and never cached: this is where the network is fragile, not public data.
+
+// Single points of failure, ranked by the population that depends only on them.
+router.get('/repeater-impact', async (req, res) => {
+  if (!requireAuth(req, res, ['admin', 'viewer'])) return;
+  noStore(res);
+  try {
+    res.json({ repeaters: await repeaterImpact.singlePointsOfFailure() });
+  } catch (err) {
+    internalError(res, err, 'GET /api/admin/repeater-impact');
+  }
+});
+
+// One repeater's outage impact: squares and people that lose or degrade coverage.
+router.get('/repeater-impact/:key', async (req, res) => {
+  if (!requireAuth(req, res, ['admin', 'viewer'])) return;
+  noStore(res);
+  const key = String(req.params.key || '');
+  if (!/^[0-9a-fA-F]{6,64}$/.test(key)) {
+    return res.status(400).json({ error: 'key must be 6 to 64 hex characters' });
+  }
+  try {
+    const out = await repeaterImpact.impactForKey(key);
+    if (!out) return res.status(400).json({ error: 'invalid key' });
+    res.json(out);
+  } catch (err) {
+    internalError(res, err, 'GET /api/admin/repeater-impact/:key');
+  }
+});
 
 router.get('/repeater-locations', async (req, res) => {
   if (!requireAuth(req, res, ['admin'])) return;
