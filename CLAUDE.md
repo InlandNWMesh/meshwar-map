@@ -22,6 +22,10 @@ npx jest tests/aggregation.test.js
 
 # Run tests matching a description
 npx jest --testNamePattern "decayFactor"
+
+# Browser check (Playwright, dev dependency; browsers in ~/.cache/ms-playwright):
+# load the pages on wardrive-dev headless and report JS errors and failed requests.
+# Write a throwaway script with require('playwright'); see "Browser testing" in ~/dev/CLAUDE.md.
 ```
 
 All environment variables must be set before running — see Deployment below.
