@@ -103,7 +103,7 @@ app.get('/js/map-config.js', (req, res) => {
   res.send('window.MAP_CONFIG = ' + JSON.stringify({ cartoKey: process.env.CARTO_API_KEY || '' }) + ';\n');
 });
 
-app.use(express.static(path.join(__dirname), { extensions: ['html'], maxAge: '5m' }));
+require('./lib/public_files').mount(app, __dirname);
 
 // ── Migrations ────────────────────────────────────────────────────────────────
 

@@ -3,3 +3,17 @@ node_modules
 .git
 *.md
 functions/
+# Never in the image (2026-12-15: backups were being served). Also see lib/public_files.js.
+backups/
+*.sql
+*.sql.gz
+*.bak*
+*.patch
+docker-compose*.yml
+deploy.sh
+Dockerfile
+tests/
+screenshots/
+.local-preview/
+.local-routing/
+routing/
