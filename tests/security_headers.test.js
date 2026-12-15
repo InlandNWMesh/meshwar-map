@@ -34,3 +34,12 @@ test('CSP allows the map resources it must, and blocks framing', async () => {
   // connect-src must NOT be wide open
   expect(csp).toMatch(/connect-src 'self'/);
 });
+
+test('CSP allows the Cloudflare analytics beacon (kept on) but nothing wider', async () => {
+  const res = await request(app()).get('/');
+  const csp = res.headers['content-security-policy'];
+  expect(csp).toMatch(/script-src[^;]*https:\/\/static\.cloudflareinsights\.com/);
+  expect(csp).toMatch(/connect-src[^;]*https:\/\/cloudflareinsights\.com/);
+  // the beacon host must not leak into other directives
+  expect(csp).not.toMatch(/default-src[^;]*cloudflareinsights/);
+});
