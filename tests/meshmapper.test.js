@@ -1,7 +1,7 @@
 'use strict';
 
 // Formats from MeshMapper's Custom API Endpoint guide (wiki.meshmapper.net/app_third_party_api).
-const { translatePings, parseHeardRepeats } = require('../routes/meshmapper');
+const { translatePings, parseHeardRepeats, parseScope, mergeRepeaters } = require('../routes/meshmapper');
 
 const SPOKANE = { lat: 47.6588, lon: -117.426 };
 const T = 1765580000;   // a Unix timestamp in seconds
@@ -57,23 +57,59 @@ describe('translatePings', () => {
     expect(c.repeaters.BA8F71).toMatchObject({ snr: null, rssi: null });
   });
 
+  test('DISC records the full public key on the reading (INWW-61); a short id has none', () => {
+    const { coverage } = translatePings([
+      ping('DISC', { repeater_id: 'BA5E', local_snr: 7, local_rssi: -80, public_key: 'ba5e' + 'cd'.repeat(30) }),
+      ping('DISC', { repeater_id: '4E', local_snr: 3, local_rssi: -95, timestamp: T + 5 }),
+    ]);
+    const c = only(coverage);
+    expect(c.repeaters.BA5E.key).toBe(('ba5e' + 'cd'.repeat(30)).toUpperCase());
+    expect(c.repeaters['4E'].key).toBeUndefined();
+  });
+
+  test('a known full key is not dropped by a later keyless reading of the same id', () => {
+    const KEY = 'BA5E' + 'CD'.repeat(30);
+    expect(mergeRepeaters(
+      { BA5E: { name: 'BA5E', snr: 7, rssi: -80, lastSeen: 'x', key: KEY } },
+      { BA5E: { name: 'BA5E', snr: 3, rssi: -90, lastSeen: 'y' } },
+    ).BA5E).toMatchObject({ snr: 3, key: KEY });
+  });
+
   test('TRACE answered = received; lower-case id is normalised', () => {
     const { coverage } = translatePings([ping('TRACE', { repeater_id: '4e2f', local_snr: 9.5, local_rssi: -90, remote_snr: 8 })]);
     expect(only(coverage)).toMatchObject({ received: 1, samples: 1 });
     expect(only(coverage).repeaters['4E2F']).toMatchObject({ snr: 9.5, rssi: -90 });
   });
 
-  test('DEFER, SCOPES and unknown types are skipped and counted, never fatal', () => {
+  test('DEFER and unknown types are skipped and counted, never fatal; none make coverage', () => {
     const { coverage, counts } = translatePings([
       { type: 'DEFER', ...SPOKANE, timestamp: T, held: 'tx' },
-      { type: 'SCOPES', ...SPOKANE, timestamp: T, public_key: 'AB'.repeat(32), scopes: ['*'] },
       { type: 'SOMETHING_NEW', ...SPOKANE, timestamp: T },
       null,
     ]);
     expect(coverage).toEqual({});
     expect(counts.DEFER).toEqual({ used: 0, skipped: 1 });
-    expect(counts.SCOPES).toEqual({ used: 0, skipped: 1 });
     expect(counts.other).toEqual({ used: 0, skipped: 2 });
+  });
+
+  test('SCOPES is captured, not coverage (INWW-66); newest per key wins, invalid skipped', () => {
+    const { coverage, scopes, counts } = translatePings([
+      { type: 'SCOPES', ...SPOKANE, timestamp: T, public_key: 'AB'.repeat(32), scopes: ['*', 'wa', 'wa', ''], iata: 'GEG', radio_freq: '910.525,62.5,7,5', contact: 'BAD1DEA5' },
+      { type: 'SCOPES', ...SPOKANE, timestamp: T + 100, public_key: 'AB'.repeat(32), scopes: ['*', 'wa', 'e-wa'], iata: 'GEG', radio_freq: '910.525,62.5,7,5' },
+      { type: 'SCOPES', ...SPOKANE, timestamp: T, public_key: 'short', scopes: ['*'] },        // bad key
+      { type: 'SCOPES', ...SPOKANE, timestamp: T, public_key: 'CD'.repeat(32) },                // no scopes
+    ]);
+    expect(coverage).toEqual({});
+    expect(counts.SCOPES).toEqual({ used: 2, skipped: 2 });
+    const rec = scopes['AB'.repeat(32).toUpperCase()];
+    expect(rec.scopes).toEqual(['*', 'wa', 'e-wa']);   // the T+100 reading, deduped/trimmed
+    expect(rec).toMatchObject({ iata: 'GEG', radioFreq: '910.525,62.5,7,5' });
+  });
+
+  test('parseScope dedupes/trims the list and needs a full key', () => {
+    expect(parseScope({ public_key: 'EF'.repeat(32), scopes: [' wa ', 'wa', 'pnw'] }, 'N').scopes).toEqual(['wa', 'pnw']);
+    expect(parseScope({ public_key: 'EF', scopes: ['wa'] }, 'N')).toBeNull();
+    expect(parseScope({ public_key: 'EF'.repeat(32), scopes: [] }, 'N')).toBeNull();
   });
 
   test('pings outside the 200-mile area or without coordinates are skipped', () => {

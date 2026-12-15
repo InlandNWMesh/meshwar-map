@@ -196,6 +196,7 @@ async function queryHeardBy(dbc, ids) {
   const cells = rows.rows.slice(0, HEARD_BY_LIMIT).map(row => ({
     c: row.geohash,
     id: row.id,
+    key: row.rep?.key ?? null,
     rssi: row.rep?.rssi ?? null,
     snr: row.rep?.snr ?? null,
     t: row.rep?.lastSeen ?? null,

@@ -35,6 +35,7 @@ app.use('/api/leaderboard',  require('./routes/leaderboard'));
 app.use('/api/plan',         require('./routes/plan'));
 app.use('/api/radios',       require('./routes/radios'));
 app.use('/api/repeaters',    require('./routes/repeater_coverage'));
+app.use('/api/scopes',       require('./routes/scopes'));
 
 // Repeater locations from CoreScope (cached 15 min) for the map's repeater lines.
 // 404 when the admin turned this off (Integrations tab); the map then draws no lines.
@@ -59,6 +60,7 @@ app.get('/api/integration', async (req, res) => {
     sharing: {
       radioDrives: s.sharing.radioDrives,
       repeaterCoverage: s.sharing.repeaterCoverage,
+      scopes: s.sharing.scopes,
       allowedOrigins: s.sharing.allowedOrigins,   // [] = any site
     },
   });

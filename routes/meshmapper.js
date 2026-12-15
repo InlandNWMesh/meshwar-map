@@ -31,6 +31,26 @@ function normId(id) {
   return /^[0-9A-F]{2,16}$/.test(hex) ? hex : null;   // "None", junk → null
 }
 
+// A repeater's full 32-byte public key (64 hex), as DISC and SCOPES items carry it.
+// Lets a square record exactly which repeater answered, not just a short ID (INWW-61).
+function normKey(k) {
+  const hex = String(k ?? '').toUpperCase();
+  return /^[0-9A-F]{64}$/.test(hex) ? hex : null;
+}
+
+// Merge new repeater readings over existing ones for a cell, newest wins, but a full
+// public key once seen is never dropped by a later reading that lacks one (INWW-61).
+function mergeRepeaters(oldReps, newReps) {
+  const out = { ...oldReps };
+  for (const [id, nr] of Object.entries(newReps)) {
+    const prev = out[id];
+    const merged = { ...nr };
+    if (!merged.key && prev && prev.key) merged.key = prev.key;
+    out[id] = merged;
+  }
+  return out;
+}
+
 function num(v, { zeroIsUnknown = false } = {}) {
   const n = typeof v === 'number' ? v : parseFloat(v);
   if (!Number.isFinite(n) || (zeroIsUnknown && n === 0)) return null;
@@ -47,10 +67,34 @@ function parseHeardRepeats(str) {
   });
 }
 
+// A SCOPES item → one observed-scope record for a repeater, or null when it lacks a
+// usable full key or scope list. Not a coverage measurement (INWW-66).
+function parseScope(ping, nowIso) {
+  const key = normKey(ping.public_key);
+  const list = Array.isArray(ping.scopes)
+    ? [...new Set(ping.scopes
+        .filter(s => typeof s === 'string')
+        .map(s => s.trim())
+        .filter(s => s && s.length <= 64))].slice(0, 64)
+    : null;
+  if (!key || !list || !list.length) return null;
+  return {
+    key,
+    scopes: list,
+    iata: typeof ping.iata === 'string' ? ping.iata.slice(0, 8) : null,
+    radioFreq: typeof ping.radio_freq === 'string' ? ping.radio_freq.slice(0, 64) : null,
+    lat: num(ping.lat),
+    lon: num(ping.lon),
+    contact: normId(ping.contact),
+    seenAt: num(ping.timestamp) ? new Date(num(ping.timestamp) * 1000).toISOString() : nowIso,
+  };
+}
+
 // Translate a MeshMapper batch → coverage cells (same shape as aggregateSamples output),
-// plus per-type counts of what was used and skipped.
+// observed repeater scopes (INWW-66), plus per-type counts of what was used and skipped.
 function translatePings(pings) {
   const coverage = {};
+  const scopes = {};           // public_key → latest observed-scope record
   const counts = {};
   const counted = new Set();   // "hash|timestamp" already counted (TX and its RX echoes)
   const now = new Date().toISOString();
@@ -65,6 +109,12 @@ function translatePings(pings) {
 
   for (const ping of ordered) {
     const type = ping && typeof ping.type === 'string' ? ping.type.toUpperCase() : 'other';
+    if (type === 'SCOPES') {
+      const obs = parseScope(ping, now);
+      if (obs && (!scopes[obs.key] || obs.seenAt >= scopes[obs.key].seenAt)) scopes[obs.key] = obs;
+      tally(type, !!obs);
+      continue;
+    }
     if (!COUNTED_TYPES.has(type)) { tally(type, false); continue; }
     const lat = num(ping.lat), lon = num(ping.lon);
     if (lat == null || lon == null || (lat === 0 && lon === 0) || !isWithinArea(lat, lon)) { tally(type, false); continue; }
@@ -87,7 +137,8 @@ function translatePings(pings) {
       } else {
         reached = true;
         const zero = type === 'DISC';
-        heard = [{ id, snr: num(ping.local_snr, { zeroIsUnknown: zero }), rssi: num(ping.local_rssi, { zeroIsUnknown: true }) }];
+        heard = [{ id, key: normKey(ping.public_key),
+                   snr: num(ping.local_snr, { zeroIsUnknown: zero }), rssi: num(ping.local_rssi, { zeroIsUnknown: true }) }];
       }
     }
 
@@ -107,7 +158,12 @@ function translatePings(pings) {
     for (const r of heard) {
       const prev = cell.repeaters[r.id];
       if (!prev || ts >= prev.lastSeen) {
-        cell.repeaters[r.id] = { name: r.id, snr: r.snr ?? null, rssi: r.rssi ?? null, lastSeen: ts };
+        const reading = { name: r.id, snr: r.snr ?? null, rssi: r.rssi ?? null, lastSeen: ts };
+        const key = r.key || prev?.key || null;   // keep a full key once one has been seen
+        if (key) reading.key = key;
+        cell.repeaters[r.id] = reading;
+      } else if (r.key && prev && !prev.key) {
+        prev.key = r.key;   // fill the full key onto an existing newer-but-keyless reading
       }
     }
 
@@ -123,7 +179,30 @@ function translatePings(pings) {
     tally(type, true);
   }
 
-  return { coverage, counts };
+  return { coverage, scopes, counts };
+}
+
+// Upsert observed repeater scopes, keeping the most recent per public key.
+async function saveScopes(dbc, scopes) {
+  const records = Object.values(scopes || {});
+  for (const s of records) {
+    await dbc.query(
+      `INSERT INTO observed_scopes (public_key, scopes, iata, radio_freq, lat, lon, contact, seen_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, NOW())
+       ON CONFLICT (public_key) DO UPDATE SET
+         scopes     = EXCLUDED.scopes,
+         iata       = EXCLUDED.iata,
+         radio_freq = EXCLUDED.radio_freq,
+         lat        = EXCLUDED.lat,
+         lon        = EXCLUDED.lon,
+         contact    = EXCLUDED.contact,
+         seen_at    = EXCLUDED.seen_at,
+         updated_at = NOW()
+       WHERE EXCLUDED.seen_at >= observed_scopes.seen_at`,
+      [s.key, JSON.stringify(s.scopes), s.iata, s.radioFreq, s.lat, s.lon, s.contact, s.seenAt]
+    );
+  }
+  return records.length;
 }
 
 // POST /api/meshmapper
@@ -153,7 +232,7 @@ router.post('/', rateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'data array required' });
     }
 
-    const { coverage: newCoverage, counts } = translatePings(data);
+    const { coverage: newCoverage, scopes, counts } = translatePings(data);
 
     // Keep the batch (90 days) so what a driver sent can be checked later.
     try {
@@ -166,8 +245,17 @@ router.post('/', rateLimiter, async (req, res) => {
       console.error('meshmapper_uploads insert failed:', logErr.message);   // never block the import
     }
 
+    // Observed repeater scopes (INWW-66) — persisted even for a coverage-free batch, and
+    // never allowed to fail the import.
+    let scopesSaved = 0;
+    try {
+      scopesSaved = await saveScopes(db, scopes);
+    } catch (scopeErr) {
+      console.error('observed_scopes upsert failed:', scopeErr.message);
+    }
+
     if (Object.keys(newCoverage).length === 0) {
-      return res.json({ success: true, cellsCreated: 0, cellsUpdated: 0, counts });
+      return res.json({ success: true, cellsCreated: 0, cellsUpdated: 0, scopesSaved, counts });
     }
 
     const affectedPrefixes = [...new Set(Object.keys(newCoverage).map(shardPrefix))];
@@ -213,7 +301,7 @@ router.post('/', rateLimiter, async (req, res) => {
           received:   old.received * decay + newCell.received,
           lost:       old.lost * decay + newCell.lost,
           samples:    old.samples + newCell.samples,
-          repeaters:  { ...old.repeaters, ...newCell.repeaters },
+          repeaters:  mergeRepeaters(old.repeaters, newCell.repeaters),
           firstSeen:  old.firstSeen,
           lastUpdate: newCell.lastUpdate > old.lastUpdate ? newCell.lastUpdate : old.lastUpdate,
           appVersion: 'meshmapper',
@@ -298,7 +386,7 @@ router.post('/', rateLimiter, async (req, res) => {
       );
     }
 
-    return res.json({ success: true, cellsCreated, cellsUpdated, counts });
+    return res.json({ success: true, cellsCreated, cellsUpdated, scopesSaved, counts });
 
   } catch (err) {
     internalError(res, err, 'POST /api/meshmapper');
@@ -308,3 +396,5 @@ router.post('/', rateLimiter, async (req, res) => {
 module.exports = router;
 module.exports.translatePings = translatePings;
 module.exports.parseHeardRepeats = parseHeardRepeats;
+module.exports.parseScope = parseScope;
+module.exports.mergeRepeaters = mergeRepeaters;

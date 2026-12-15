@@ -27,6 +27,20 @@ describe('summarizeCoverage', () => {
     expect(out.summary.maxKm).toBeGreaterThan(0);
   });
 
+  test('an exact public key is certain even where the short id would be a dropped guess (INWW-61)', () => {
+    const Akey = 'BA1111111111' + '00'.repeat(26);
+    // A square out by Bravo, recorded under the shared short id 'BA': nearest-match would
+    // assign it to B and drop it for A. The full key proves it is A — kept, and certain.
+    const out = summarizeCoverage(
+      [{ c: near(47.12, -118.58), id: 'BA', key: Akey, snr: 6, rssi: -88, t: '2026-12-13T10:00:00Z' }],
+      list, Akey,
+    );
+    expect(out.cells).toHaveLength(1);
+    expect(out.cells[0]).toMatchObject({ certain: true, snr: 6 });
+    expect(out.summary.squares).toBe(1);
+    expect(out.summary.guesses).toBe(0);
+  });
+
   test('one square heard under two IDs: best reading, certain if either is, latest time', () => {
     const c = near(47.67, -117.40);
     const out = summarizeCoverage([
