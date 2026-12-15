@@ -15,6 +15,8 @@ const integration = require('./lib/integration');
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(require('./lib/security_headers').securityHeaders());
 app.use(compression());
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
