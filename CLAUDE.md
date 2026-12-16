@@ -45,6 +45,7 @@ All environment variables must be set before running — see Deployment below.
 | `REDIS_PORT` | `6379` | |
 | `PORT` | `3000` | |
 | `NTFY_PASSWORD` | — | Optional. Turns on CoreScope outage alerts (`lib/corescope_watch.js`, ntfy topic `mesh-network`, publish-only user `wardrive`). Also `NTFY_URL`, `NTFY_TOPIC`, `NTFY_USER`. On vps004 it's in `.env` plus one line in the local `docker-compose.yml` |
+| `IMPACT_TOKEN` | — | Optional (>= 16 chars). Shared secret that lets a co-located service read the private repeater-impact endpoints with the `X-Impact-Token` header instead of a login (INWW-62; CoreScope's outage watcher, both on vps004). Unset = those endpoints stay admin/viewer-JWT only. On vps004 it lives in `.env` (root only) and is mirrored to CoreScope's config |
 | `CORESCOPE_URL` | `https://scope.inwmesh.org` | Default CoreScope server; Admin → Integrations overrides it |
 
 ## Deployment

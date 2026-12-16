@@ -4,7 +4,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
-const { requireAuth, generateInviteCode, internalError } = require('../lib/auth');
+const { requireAuth, generateInviteCode, internalError, secretMatches } = require('../lib/auth');
 const appConfig = require('../lib/app_config');
 const integration = require('../lib/integration');
 const corescope = require('../lib/corescope_repeaters');
@@ -451,8 +451,16 @@ function noStore(res) { res.set('Cache-Control', 'no-store'); }
 // Admin-only and never cached: this is where the network is fragile, not public data.
 
 // Single points of failure, ranked by the population that depends only on them.
+// impactAuthorized lets a co-located service (CoreScope's outage watcher,
+// INWW-62) read the private impact endpoints with a shared secret in the
+// X-Impact-Token header instead of a login. Enabled only when IMPACT_TOKEN is
+// set (>= 16 chars); otherwise these stay admin/viewer-JWT only.
+function impactAuthorized(req) {
+  return secretMatches(req.headers['x-impact-token'], process.env.IMPACT_TOKEN);
+}
+
 router.get('/repeater-impact', async (req, res) => {
-  if (!requireAuth(req, res, ['admin', 'viewer'])) return;
+  if (!impactAuthorized(req) && !requireAuth(req, res, ['admin', 'viewer'])) return;
   noStore(res);
   try {
     res.json({ repeaters: await repeaterImpact.singlePointsOfFailure() });
@@ -463,7 +471,7 @@ router.get('/repeater-impact', async (req, res) => {
 
 // One repeater's outage impact: squares and people that lose or degrade coverage.
 router.get('/repeater-impact/:key', async (req, res) => {
-  if (!requireAuth(req, res, ['admin', 'viewer'])) return;
+  if (!impactAuthorized(req) && !requireAuth(req, res, ['admin', 'viewer'])) return;
   noStore(res);
   const key = String(req.params.key || '');
   if (!/^[0-9a-fA-F]{6,64}$/.test(key)) {
