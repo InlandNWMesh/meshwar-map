@@ -15,20 +15,26 @@ function app() {
 test('sets the core security headers', async () => {
   const res = await request(app()).get('/');
   expect(res.headers['content-security-policy']).toBeTruthy();
-  expect(res.headers['x-frame-options']).toBe('DENY');
+  // X-Frame-Options is intentionally absent: frame-ancestors governs framing so the
+  // community site can embed the map; a DENY/SAMEORIGIN header would override it.
+  expect(res.headers['x-frame-options']).toBeUndefined();
   expect(res.headers['x-content-type-options']).toBe('nosniff');
   expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
   expect(res.headers['strict-transport-security']).toMatch(/max-age=\d+/);
   expect(res.headers['x-powered-by']).toBeUndefined();
 });
 
-test('CSP allows the map resources it must, and blocks framing', async () => {
+test('CSP allows the map resources it must, and scopes framing to self + the community site', async () => {
   const res = await request(app()).get('/');
   const csp = res.headers['content-security-policy'];
   expect(csp).toMatch(/script-src[^;]*https:\/\/unpkg\.com/);
   expect(csp).toMatch(/img-src[^;]*basemaps\.cartocdn\.com/);
   expect(csp).toMatch(/img-src[^;]*tile\.openstreetmap\.org/);
-  expect(csp).toMatch(/frame-ancestors 'none'/);
+  // framing: same-origin and the community website only, never wide open
+  expect(csp).toMatch(/frame-ancestors[^;]*'self'/);
+  expect(csp).toMatch(/frame-ancestors[^;]*https:\/\/inlandnwmesh\.org/);
+  expect(csp).not.toMatch(/frame-ancestors[^;]*\*/);
+  expect(csp).not.toMatch(/frame-ancestors 'none'/);
   expect(csp).toMatch(/object-src 'none'/);
   expect(csp).toMatch(/base-uri 'self'/);
   // connect-src must NOT be wide open
